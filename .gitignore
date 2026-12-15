@@ -12,3 +12,6 @@
 /foo
 /.vscode
 /tools/names-groups-html
+
+# Franchise RPG: local AI credentials, never commit
+/.env.rpg

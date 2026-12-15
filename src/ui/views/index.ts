@@ -56,6 +56,7 @@ export { default as History } from "./History.tsx";
 export { default as HistoryAll } from "./HistoryAll.tsx";
 export { default as ImportPlayers } from "./ImportPlayers.tsx";
 export { default as ImportPlayersReal } from "./ImportPlayersReal.tsx";
+export { default as ExecutiveOffice } from "./ExecutiveOffice/index.tsx";
 export { default as Inbox } from "./Inbox.tsx";
 export { default as Injuries } from "./Injuries.tsx";
 export { default as KeyboardShortcuts } from "./KeyboardShortcuts.tsx";

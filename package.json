@@ -80,6 +80,7 @@
 		"zustand": "5.1.0"
 	},
 	"devDependencies": {
+		"@anthropic-ai/sdk": "^1.21.0",
 		"@babel/core": "8.1.7",
 		"@babel/plugin-syntax-jsx": "8.1.5",
 		"@babel/plugin-syntax-typescript": "8.1.5",

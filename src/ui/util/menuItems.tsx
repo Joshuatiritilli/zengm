@@ -150,6 +150,17 @@ export const menuItems: (MenuItemLink | MenuItemHeader)[] = [
 		},
 	},
 	{
+		type: "link",
+		active: (pageID) => pageID === "executiveOffice",
+		league: true,
+		commandPalette: true,
+		path: ["executive_office"],
+		text: {
+			side: "Executive Office",
+			top: "Office",
+		},
+	},
+	{
 		type: "header",
 		long: "League",
 		short: "L",

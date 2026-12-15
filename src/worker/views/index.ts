@@ -50,6 +50,7 @@ export { default as headToHead } from "./headToHead.ts";
 export { default as headToHeadAll } from "./headToHeadAll.ts";
 export { default as history } from "./history.ts";
 export { default as historyAll } from "./historyAll.ts";
+export { default as executiveOffice } from "./executiveOffice.ts";
 export { default as inbox } from "./inbox.ts";
 export { default as injuries } from "./injuries.ts";
 export { default as keyboardShortcuts } from "./keyboardShortcuts.ts";

@@ -20,6 +20,7 @@ export const routeInfos = {
 	"/l/:lid": "leagueDashboard",
 	"/l/:lid/dashboard/:team": "leagueDashboard",
 	"/l/:lid/new_team": "newTeam",
+	"/l/:lid/executive_office": "executiveOffice",
 	"/l/:lid/inbox": "inbox",
 	"/l/:lid/message": "message",
 	"/l/:lid/message/:mid": "message",
