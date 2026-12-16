@@ -2,6 +2,7 @@ import { assert, describe, test } from "vitest";
 import type { RpgStructuredReply } from "../../../common/rpgTypes.ts";
 import {
 	findOffWorldMentions,
+	findTeamMismatches,
 	findPromiseSentences,
 	groundCommitments,
 	isRepetitive,
@@ -150,5 +151,48 @@ describe("staying inside the league's own world", () => {
 			),
 			[],
 		);
+	});
+});
+
+describe("players on the wrong team (real-player names, shuffled rosters)", () => {
+	const players = [
+		{ name: "LeBron James", lastName: "James", tid: 1 },
+		{ name: "Marcus Lee", lastName: "Lee", tid: 0 },
+	];
+	const teams = [
+		{ tid: 0, names: ["Boston Celtics", "Celtics"] },
+		{ tid: 1, names: ["Chicago Bulls", "Bulls"] },
+		{ tid: 2, names: ["Los Angeles Lakers", "Lakers"] },
+	];
+
+	test("flags a player placed on his real-world team", () => {
+		assert.deepStrictEqual(
+			findTeamMismatches(
+				"Watch out for LeBron James of the Lakers.",
+				players,
+				teams,
+			),
+			[{ player: "LeBron James", saidTeam: "Lakers", actualTid: 1 }],
+		);
+		assert.strictEqual(
+			findTeamMismatches("The Lakers' star James is tough.", players, teams)
+				.length,
+			1,
+		);
+	});
+
+	test("correct teams, opponents and trade talk pass", () => {
+		for (const text of [
+			"LeBron James of the Bulls is the best player we face.",
+			"James scored 30 against the Lakers last night.",
+			"Would the Lakers trade for James?",
+			"We could get James from the Bulls.",
+		]) {
+			assert.deepStrictEqual(
+				findTeamMismatches(text, players, teams),
+				[],
+				text,
+			);
+		}
 	});
 });

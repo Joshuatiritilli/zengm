@@ -4,11 +4,16 @@ ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work onl
 
 ## 2026-12-16: Characters stay inside the league
 
-- Characters were bringing up the real NBA (real teams, players, coaches) from what the AI model learned in training.
-  The AI never searches the internet; with the default local Ollama model it runs fully offline.
-- The prompt now states the league is its own world. Replies that name real-world NBA teams, players or the NBA itself
-  get one corrective retry (`findOffWorldMentions` in `grounding.ts`). Names that really exist in the league, such as
-  in a real-players league, are allowed.
+- Characters were bringing up the real NBA from what the AI model learned in training. The AI never searches the
+  internet; with the default local Ollama model it runs fully offline.
+- Leagues often use real player names on shuffled rosters. The prompt now names the loaded league and season, and says
+  names may match real people but only this league's rosters, stats and careers count.
+- One corrective retry (`grounding.ts`) when a reply names real-world NBA teams, players or the NBA itself that aren't
+  in the league (`findOffWorldMentions`), or puts a league player on the wrong team, such as his real-world team
+  (`findTeamMismatches`). The retry tells the model the player's actual team.
+- Multiple leagues: every AI request is tied to the league that was loaded when it started. If the player switches
+  leagues before the reply arrives, the reply is dropped and the turn rolled back in its own league, so nothing is read
+  from or saved into the wrong league.
 
 ## 2026-12-16: Phase 2 (characters, relationships, promise follow-through)
 

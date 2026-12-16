@@ -169,7 +169,8 @@ const REAL_WORLD_PEOPLE =
 	);
 const REAL_WORLD_LEAGUE = /\b(?:NBA|WNBA|G League|ESPN|NCAA)\b/;
 
-const escapeRegExp = (s: string) => s.replace(/[$()*+.?[\\\]^{|}]/g, "\\$&");
+const escapeRegExp = (s: string) =>
+	s.replace(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
 
 // Names in the reply that belong to the real world, not this league. knownText is every team and player name in the
 // league, so real names are allowed when the league really has them.
@@ -177,7 +178,7 @@ export const findOffWorldMentions = (dialogue: string, knownText: string) => {
 	const known = knownText.toLowerCase();
 	const found: string[] = [];
 	for (const name of [...REAL_WORLD_TEAMS, ...REAL_WORLD_PEOPLE]) {
-		const re = new RegExp(`(?<![\\w'])${escapeRegExp(name)}(?![\\w'])`);
+		const re = new RegExp(String.raw`(?<![\w'])${escapeRegExp(name)}(?![\w'])`);
 		if (re.test(dialogue) && !known.includes(name.toLowerCase())) {
 			found.push(name);
 		}
@@ -185,6 +186,81 @@ export const findOffWorldMentions = (dialogue: string, knownText: string) => {
 	const league = REAL_WORLD_LEAGUE.exec(dialogue);
 	if (league && !known.includes(league[0].toLowerCase())) {
 		found.push(league[0]);
+	}
+	return found;
+};
+
+export type LeaguePlayerRef = { name: string; lastName: string; tid: number };
+export type LeagueTeamRef = { tid: number; names: string[] };
+
+const TEAM_TALK_SKIP =
+	/\b(?:former(?:ly)?|used to|trad(?:e|ed|es|ing)|deal|offer|acquir\w*|sign(?:ed|s|ing)?|join\w*|waiv\w*|release\w*|draft\w*|could|would|might|if)\b/i;
+const POSITION = String.raw`(?:(?:star|starting|guard|forward|center|big man|point guard|shooting guard|small forward|power forward|rookie|veteran|captain|sixth man)\s+)?`;
+
+// Players the reply puts on the wrong team, like "LeBron James of the Lakers" when he plays elsewhere in this league.
+// Real-player names make small models reach for the real rosters. Only clear "player of/on/with team" phrasing counts,
+// and sentences about trades, signings or hypotheticals are left alone.
+export const findTeamMismatches = (
+	dialogue: string,
+	players: LeaguePlayerRef[],
+	teams: LeagueTeamRef[],
+) => {
+	const lastNameCounts = new Map<string, number>();
+	for (const p of players) {
+		const key = p.lastName.toLowerCase();
+		lastNameCounts.set(key, (lastNameCounts.get(key) ?? 0) + 1);
+	}
+	const lower = dialogue.toLowerCase();
+	const mentioned = players.filter((p) => {
+		if (lower.includes(p.name.toLowerCase())) {
+			return true;
+		}
+		return (
+			p.lastName.length >= 4 &&
+			lastNameCounts.get(p.lastName.toLowerCase()) === 1 &&
+			new RegExp(String.raw`\b${escapeRegExp(p.lastName)}\b`).test(dialogue)
+		);
+	});
+	if (mentioned.length === 0) {
+		return [];
+	}
+
+	const found: { player: string; saidTeam: string; actualTid: number }[] = [];
+	for (const sentence of splitSentences(dialogue)) {
+		if (TEAM_TALK_SKIP.test(sentence)) {
+			continue;
+		}
+		for (const p of mentioned) {
+			const forms = [p.name, p.lastName].map(escapeRegExp).join("|");
+			for (const t of teams) {
+				if (t.tid === p.tid) {
+					continue;
+				}
+				for (const teamName of t.names) {
+					const T = escapeRegExp(teamName);
+					const P = `(?:${forms})`;
+					const patterns = [
+						new RegExp(
+							String.raw`\b${P},?\s+(?:of|on|with|for|from|plays for|playing for|is on|is with|who plays for)\s+(?:the\s+)?${T}\b`,
+							"i",
+						),
+						new RegExp(
+							String.raw`\b${T}(?:'s|’s|'|’)?\s+${POSITION}${P}\b`,
+							"i",
+						),
+					];
+					if (patterns.some((re) => re.test(sentence))) {
+						if (!found.some((f) => f.player === p.name)) {
+							found.push({
+								player: p.name,
+								saidTeam: teamName,
+								actualTid: p.tid,
+							});
+						}
+					}
+				}
+			}
+		}
 	}
 	return found;
 };

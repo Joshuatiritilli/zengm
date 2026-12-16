@@ -20,6 +20,7 @@ import type {
 	RpgStreamState,
 	RpgStructuredReply,
 } from "../../../common/rpgTypes.ts";
+import { PLAYER } from "../../../common/constants.ts";
 import { g } from "../../util/index.ts";
 import { idb } from "../../db/index.ts";
 import {
@@ -50,7 +51,7 @@ import {
 	recordRelationshipEvent,
 	relationshipPromptLine,
 } from "./relationships.ts";
-import { getRpgDb } from "./db.ts";
+import { getRpgDb, openRpgDb } from "./db.ts";
 import {
 	answerLookups,
 	gatherFacts,
@@ -59,6 +60,7 @@ import {
 } from "./facts.ts";
 import {
 	findOffWorldMentions,
+	findTeamMismatches,
 	groundCommitments,
 	isRepetitive,
 } from "./grounding.ts";
@@ -75,6 +77,8 @@ import {
 type ActiveRequest = {
 	state: RpgStreamState;
 	controller: AbortController;
+	// The league this request belongs to. Every message is answered from, and saved to, this league only.
+	lid: number | undefined;
 };
 const requests = new Map<string, ActiveRequest>();
 
@@ -82,9 +86,21 @@ const startRequest = (requestId: string) => {
 	const active: ActiveRequest = {
 		state: { phase: "preparing", text: "" },
 		controller: new AbortController(),
+		lid: g.get("lid"),
 	};
 	requests.set(requestId, active);
 	return active;
+};
+
+// Multiple leagues: if the player loads a different league while the AI is answering, the answer is dropped instead of
+// being read against, or saved into, the wrong league.
+const assertSameLeague = (active: ActiveRequest) => {
+	if (g.get("lid") !== active.lid) {
+		throw new RpgAiError(
+			"You switched leagues before the reply arrived, so it wasn't saved.",
+			"league_changed",
+		);
+	}
 };
 
 const finishRequest = (
@@ -146,6 +162,8 @@ const buildSystemPrompt = async (
 ) => {
 	const t = await idb.cache.teams.get(character.tid);
 	const team = t ? `${t.region} ${t.name}` : "a pro basketball team";
+	const leagueName =
+		(await idb.meta.get("leagues", g.get("lid")))?.name ?? "Your league";
 	const overdue = await overduePromises(character.id);
 	const overdueLine =
 		overdue.length > 0
@@ -157,6 +175,7 @@ const buildSystemPrompt = async (
 
 	// Kept short on purpose: every token here is paid on every message with a small context window
 	return `You are ${character.firstName} ${character.lastName}, ${character.title}. ${ROLE_SETUP[character.role](team)}
+League: "${leagueName}", ${g.get("season")} season. Everything you know comes from this league.
 Background: ${character.background}
 Personality: ${character.voice}
 What you want: ${character.motivations.join("; ")}.
@@ -164,7 +183,7 @@ ${relationshipPromptLine(relationship)}${overdueLine}
 ${CHANNEL_STYLE[channel]}
 Rules:
 - You are a real person with your own opinions and interests. Disagree, push back or say you don't know when that is honest. Don't flatter.
-- This league is its own fictional world. Real-world basketball (the NBA, its teams, players, coaches and history) does not exist here, even if a city matches. Never mention it.
+- This league is its own world. The real NBA and its history don't exist here. Players and teams may share names with real ones, but rosters, stats, contracts and careers are only what happened in this league: never use what you know about the real people or teams.
 - GAME FACTS are the only source of truth. Never invent players, stats, contracts, records, trades or news. If something isn't in the facts, look it up or say you don't know.
 - Ratings are scouting estimates. Talk about them the way someone in your position would.
 - Nothing changes in the league because you say so. Trades, signings, releases and budgets are done by the GM in the game. Never claim something was done.
@@ -175,14 +194,33 @@ Rules:
 ${FORMAT_INSTRUCTIONS}`;
 };
 
-// Every team and player name in the league, for telling league names from real-world ones
-const getLeagueNames = async () => {
+// Every team and player in the loaded league, for telling league names from real-world ones and checking who plays where
+const getLeagueIndex = async () => {
 	const teams = await idb.cache.teams.getAll();
-	const players = await idb.cache.players.getAll();
-	return [
-		...teams.map((t) => `${t.region} ${t.name} ${t.abbrev}`),
-		...players.map((p) => `${p.firstName} ${p.lastName}`),
-	].join("\n");
+	const players = (await idb.cache.players.getAll()).filter(
+		(p) => p.tid !== PLAYER.RETIRED,
+	);
+	return {
+		text: [
+			...teams.map((t) => `${t.region} ${t.name} ${t.abbrev}`),
+			...players.map((p) => `${p.firstName} ${p.lastName}`),
+		].join("\n"),
+		players: players
+			.filter((p) => p.tid >= 0)
+			.map((p) => ({
+				name: `${p.firstName} ${p.lastName}`,
+				lastName: p.lastName,
+				tid: p.tid,
+			})),
+		teams: teams.map((t) => ({
+			tid: t.tid,
+			names: [`${t.region} ${t.name}`, t.name],
+		})),
+		teamName: (tid: number) => {
+			const t = teams.find((team) => team.tid === tid);
+			return t ? `${t.region} ${t.name}` : "another team";
+		},
+	};
 };
 
 const getContextLine = async () => {
@@ -290,6 +328,7 @@ const callModel = async ({
 		(sum, m) => sum + estimateTokens(m.content) + 4,
 		0,
 	);
+	assertSameLeague(active);
 	const result = await generate({
 		task,
 		messages,
@@ -313,6 +352,7 @@ const callModel = async ({
 			: undefined,
 	});
 
+	assertSameLeague(active);
 	const db = await getRpgDb();
 	await db.add("usage", {
 		conversationId,
@@ -432,8 +472,8 @@ const runModelTurn = async ({
 	let attempts = 0;
 	let retriesLeft = settings.maxRetries;
 	let repetitionRetried = false;
-	let offWorldRetried = false;
-	let leagueNames: string | undefined;
+	let groundingRetried = false;
+	let leagueIndex: Awaited<ReturnType<typeof getLeagueIndex>> | undefined;
 	const previousReplies = unsummarized
 		.filter((m) => m.role === "assistant")
 		.slice(-6)
@@ -514,18 +554,31 @@ const runModelTurn = async ({
 			continue;
 		}
 
-		// Small models drift into real-world NBA knowledge from training. One corrective retry, then accept what we get.
-		if (!offWorldRetried) {
-			leagueNames ??= await getLeagueNames();
-			const offWorld = findOffWorldMentions(parsed.reply.dialogue, leagueNames);
-			if (offWorld.length > 0) {
-				offWorldRetried = true;
+		// Small models drift into real-world NBA knowledge from training, and with real-player names they reach for the
+		// real rosters. One corrective retry with the league's own facts, then accept what we get.
+		if (!groundingRetried) {
+			leagueIndex ??= await getLeagueIndex();
+			const problems = [
+				...findOffWorldMentions(parsed.reply.dialogue, leagueIndex.text).map(
+					(name) => `${name} does not exist in this league.`,
+				),
+				...findTeamMismatches(
+					parsed.reply.dialogue,
+					leagueIndex.players,
+					leagueIndex.teams,
+				).map(
+					(m) =>
+						`In this league ${m.player} plays for the ${leagueIndex!.teamName(m.actualTid)}, not the ${m.saidTeam}.`,
+				),
+			].slice(0, 4);
+			if (problems.length > 0) {
+				groundingRetried = true;
 				active.state = { phase: "retrying", text: "" };
 				messages.push(
 					{ role: "assistant", content: trimToTokens(result.text, 150) },
 					{
 						role: "user",
-						content: `You mentioned ${offWorld.slice(0, 4).join(", ")}, which do not exist in this league. Answer again using only this league's teams, players and the game facts, in the same JSON format.`,
+						content: `${problems.join(" ")} Use only this league's teams, players and game facts, not the real NBA. Answer again in the same JSON format.`,
 					},
 				);
 				continue;
@@ -713,6 +766,7 @@ const runTurn = async ({
 			priorMessages: chat,
 			userText,
 		});
+		assertSameLeague(active);
 
 		const id = await db.add("messages", {
 			conversationId: cid,
@@ -777,12 +831,28 @@ const runTurn = async ({
 		return { conversationId: cid, reply: toDisplay(saved!) };
 	} catch (error) {
 		// Roll back this turn so the stored history stays complete and valid
-		for (const id of addedIds) {
-			await deleteMemoriesFromMessage(id);
-			await db.delete("messages", id);
-		}
-		if (createdConversation) {
-			await db.delete("conversations", cid);
+		if (g.get("lid") === active.lid) {
+			for (const id of addedIds) {
+				await deleteMemoriesFromMessage(id);
+				await db.delete("messages", id);
+			}
+			if (createdConversation) {
+				await db.delete("conversations", cid);
+			}
+		} else if (active.lid !== undefined) {
+			// Another league is loaded now. Roll back in this turn's own league, never the loaded one. Memories are only
+			// written after the last league check, so there are none to remove.
+			const ownDb = await openRpgDb(active.lid);
+			try {
+				for (const id of addedIds) {
+					await ownDb.delete("messages", id);
+				}
+				if (createdConversation) {
+					await ownDb.delete("conversations", cid);
+				}
+			} finally {
+				ownDb.close();
+			}
 		}
 		const cancelled = active.controller.signal.aborted;
 		finishRequest(
