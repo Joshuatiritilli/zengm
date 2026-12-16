@@ -63,6 +63,11 @@ const server = http.createServer(async (req, res) => {
 			messages: r.messages.length,
 			chars: all.length,
 			lastUser: last.slice(-300),
+			system: r.messages[0].content.slice(0, 400),
+			hasFinances: all.includes("Finances:"),
+			hasOwnerMood: all.includes("Owner mood"),
+			textChannel: all.includes("text message exchange"),
+			keptMemory: all.includes("kept a promise"),
 		}) + "\n",
 	);
 	if (r.model !== "qwen3:8b" && r.model !== "qwen3:4b") {

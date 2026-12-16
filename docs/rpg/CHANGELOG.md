@@ -2,6 +2,17 @@
 
 ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work only.
 
+## 2026-12-16: Phase 2 (characters, relationships, promise follow-through)
+
+- Talk to anyone: Assistant GM, head coach, owner, every player on the roster, and the GM of every other team, in
+  person, by phone or by text.
+- Characters created on demand with hidden traits, motivations and backgrounds; players linked to ZenGM players.
+- Knowledge boundaries: other GMs and players don't see the team's private finances or owner mood.
+- Directional relationships (trust, respect, rapport) with fixed, capped changes; shown in plain words.
+- Promise follow-through: budget, minutes and extension promises are checked against the real game; kept and broken
+  promises change relationships and become lasting memories. Promises panel in the office.
+- RPG database v3 (`relationships`). New unit tests (commitments, relationships) and a Phase 2 end-to-end script.
+
 ## 2026-12-16: Fixes from the first real-laptop test (qwen3:8b)
 
 - Promises are checked against the actual words (`grounding.ts`): questions are no longer recorded as promises, and a

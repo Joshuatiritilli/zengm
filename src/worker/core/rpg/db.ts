@@ -9,11 +9,12 @@ import type {
 	RpgConversation,
 	RpgMemory,
 	RpgMessage,
+	RpgRelationship,
 	RpgUsageRecord,
 } from "../../../common/rpgTypes.ts";
 import { g } from "../../util/index.ts";
 
-export const RPG_DATABASE_VERSION = 2;
+export const RPG_DATABASE_VERSION = 3;
 
 export interface RpgDB extends DBSchema {
 	meta: {
@@ -52,6 +53,14 @@ export interface RpgDB extends DBSchema {
 			characterId: string;
 		};
 	};
+	relationships: {
+		key: string;
+		value: RpgRelationship;
+		indexes: {
+			fromId: string;
+			toId: string;
+		};
+	};
 }
 
 export const getRpgDbName = (lid: number) => `rpg-league${lid}`;
@@ -83,6 +92,14 @@ const migrations: ((db: IDBPDatabase<RpgDB>) => void)[] = [
 			autoIncrement: true,
 		});
 		memories.createIndex("characterId", "characterId");
+	},
+	// 2 -> 3: directional relationships between characters (and with the player)
+	(db) => {
+		const relationships = db.createObjectStore("relationships", {
+			keyPath: "id",
+		});
+		relationships.createIndex("fromId", "fromId");
+		relationships.createIndex("toId", "toId");
 	},
 ];
 

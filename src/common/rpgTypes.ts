@@ -26,7 +26,17 @@ export type RpgPersonality = {
 	mediaSensitivity: number;
 };
 
-export type RpgCharacterRole = "assistantGm";
+export type RpgCharacterRole =
+	| "assistantGm"
+	| "headCoach"
+	| "owner"
+	| "rivalGm"
+	| "player";
+
+// What a character can know about the user's team. "internal": staff and ownership see everything, including private
+// finances. "external": other teams' GMs see public information only. "player": a player sees his own situation, the
+// roster and public information.
+export type RpgKnowledge = "internal" | "external" | "player";
 
 export type RpgCharacter = {
 	id: string;
@@ -39,8 +49,51 @@ export type RpgCharacter = {
 	// Short descriptions of how this character talks and what they care about
 	voice: string;
 	background: string;
+	// What they want, most important first (spec 5.3)
+	motivations: string[];
+	knowledge: RpgKnowledge;
+	// Players are linked to ZenGM players; their team and situation always come from ZenGM
+	pid?: number;
 	createdAt: RpgGameDate;
 };
+
+// How one character feels about another (spec 5.4). Directional: A's view of B is separate from B's view of A. Values
+// are -100 to 100 and only change by bounded amounts from validated events, never set by the model.
+export type RpgRelationship = {
+	id: string; // `${fromId}|${toId}`
+	fromId: string;
+	toId: string;
+	trust: number;
+	respect: number;
+	rapport: number;
+	history: {
+		gameDate: RpgGameDate;
+		reason: string;
+		trust?: number;
+		respect?: number;
+		rapport?: number;
+	}[];
+};
+
+// The human player's id in relationships
+export const RPG_PLAYER_ID = "gm";
+
+// How the game can verify a promise on its own. Baselines are captured when the promise is made.
+export type RpgCommitmentCheck =
+	| {
+			type: "budget";
+			item: "scouting" | "coaching" | "health" | "facilities";
+			baseline: number;
+	  }
+	| {
+			type: "minutes";
+			pid: number;
+			baselineMin: number;
+			baselineGp: number;
+			baselineAvg: number;
+	  }
+	| { type: "extension"; pid: number; baselineExp: number }
+	| { type: "manual" };
 
 export type RpgConversation = {
 	id?: number;
@@ -73,6 +126,8 @@ export type RpgIdentifiedCommitment = {
 export type RpgStructuredReply = {
 	dialogue: string;
 	tone: string;
+	// How the character feels about the GM after this message. Moves rapport by a small, capped amount.
+	feeling?: "warmer" | "same" | "cooler";
 	proposedActions: RpgProposedAction[];
 	commitments: RpgIdentifiedCommitment[];
 	memoryNotes: string[];
@@ -122,6 +177,11 @@ export type RpgMemory = {
 	createdAtMs: number;
 	conversationId?: number;
 	sourceMessageId?: number;
+	// Commitments only: how the game checks it, when it's due, and what happened
+	check?: RpgCommitmentCheck;
+	due?: { season: number; phase: number; text: string };
+	resolvedAt?: RpgGameDate;
+	resolution?: string;
 };
 
 export type RpgUsageRecord = {
@@ -189,4 +249,27 @@ export type RpgChatDisplayMessage = {
 	toolCalls?: RpgToolCallSummary[];
 	gameDate: RpgGameDate;
 	createdAtMs: number;
+};
+
+export type RpgContact = {
+	id: string;
+	role: RpgCharacterRole;
+	name: string;
+	title: string;
+	group: "Your staff" | "Ownership" | "Your players" | "Other GMs";
+	exists: boolean;
+};
+
+export type RpgPromiseDisplay = {
+	id: number;
+	characterId: string;
+	characterName: string;
+	madeBy: "player" | "character";
+	text: string;
+	dueText: string;
+	status: RpgMemory["status"];
+	checkable: boolean;
+	overdue: boolean;
+	resolution?: string;
+	resolvedAt?: RpgGameDate;
 };

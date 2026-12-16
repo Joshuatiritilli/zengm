@@ -14,13 +14,15 @@ import { toWorker } from "../../util/toWorker.ts";
 import type { View } from "../../../common/types.ts";
 import type {
 	RpgAiStatus,
+	RpgPromiseDisplay,
 	RpgChatDisplayMessage,
 	RpgConversation,
 	RpgStreamState,
 } from "../../../common/rpgTypes.ts";
 
 type OfficeInfo = Awaited<ReturnType<typeof getOfficeInfo>>;
-const getOfficeInfo = () => toWorker("rpg", "getOffice", undefined);
+const getOfficeInfo = (characterId?: string) =>
+	toWorker("rpg", "getOffice", characterId);
 
 const Card = ({ title, children }: { title: string; children: ReactNode }) => (
 	<div className="card mb-3">
@@ -278,6 +280,8 @@ const Chat = () => {
 	const [status, setStatus] = useState<RpgAiStatus | undefined>();
 	const [checking, setChecking] = useState(false);
 	const [office, setOffice] = useState<OfficeInfo | undefined>();
+	const [characterId, setCharacterId] = useState<string>("assistant-gm");
+	const [channel, setChannel] = useState<RpgConversation["channel"]>("office");
 	const [conversationId, setConversationId] = useState<number | undefined>();
 	const [messages, setMessages] = useState<RpgChatDisplayMessage[]>([]);
 	const [draft, setDraft] = useState("");
@@ -287,11 +291,27 @@ const Chat = () => {
 	const bottomRef = useRef<HTMLDivElement>(null);
 	const sending = requestId !== undefined;
 
-	const refreshOffice = useCallback(async () => {
-		const info = await getOfficeInfo();
+	const refreshOffice = useCallback(async (id?: string) => {
+		const info = await getOfficeInfo(id);
 		setOffice(info);
 		return info;
 	}, []);
+
+	// Switch who you're talking to, and open your latest conversation with them
+	const selectCharacter = useCallback(
+		async (id: string) => {
+			setError(undefined);
+			setCharacterId(id);
+			setChannel("office");
+			const info = await refreshOffice(id);
+			const latest = info.conversations[0];
+			setConversationId(latest?.id);
+			setMessages(
+				latest ? await toWorker("rpg", "getConversation", latest.id!) : [],
+			);
+		},
+		[refreshOffice],
+	);
 
 	const recheck = useCallback(async () => {
 		setChecking(true);
@@ -305,14 +325,9 @@ const Chat = () => {
 	useEffect(() => {
 		(async () => {
 			await recheck();
-			const info = await refreshOffice();
-			const latest = info.conversations[0];
-			if (latest) {
-				setConversationId(latest.id);
-				setMessages(await toWorker("rpg", "getConversation", latest.id!));
-			}
+			await selectCharacter("assistant-gm");
 		})();
-	}, [recheck, refreshOffice]);
+	}, [recheck, selectCharacter]);
 
 	// While a reply is being written, poll the worker for the streamed text
 	useEffect(() => {
@@ -381,6 +396,8 @@ const Chat = () => {
 		try {
 			const result = await toWorker("rpg", "sendMessage", {
 				conversationId,
+				characterId,
+				channel,
 				text,
 				requestId: id,
 			});
@@ -388,7 +405,7 @@ const Chat = () => {
 			setMessages(
 				await toWorker("rpg", "getConversation", result.conversationId),
 			);
-			await refreshOffice();
+			await refreshOffice(characterId);
 		} catch (error_) {
 			// Nothing was saved, so put the message back in the box to try again
 			setMessages((prev) => prev.filter((m) => m !== pending));
@@ -412,7 +429,7 @@ const Chat = () => {
 		);
 		try {
 			await toWorker("rpg", "regenerate", { conversationId, requestId: id });
-			await refreshOffice();
+			await refreshOffice(characterId);
 		} catch (error_) {
 			await handleError(error_);
 		} finally {
@@ -428,169 +445,281 @@ const Chat = () => {
 	};
 
 	const agm = office?.character;
+	const contactGroups = office
+		? (["Your staff", "Ownership", "Your players", "Other GMs"] as const).map(
+				(group) => ({
+					group,
+					contacts: office.contacts.filter((c) => c.group === group),
+				}),
+			)
+		: [];
 	const ready = !!status?.ready;
 	const lastMessage = messages.at(-1);
 
 	return (
-		<div className="card">
-			<div className="card-header d-flex align-items-center py-2">
-				<div className="flex-grow-1">
-					<div className="fw-bold">
-						{agm ? `${agm.firstName} ${agm.lastName}` : "Assistant GM"}
-					</div>
-					<div className="small text-body-secondary">
-						{agm ? `${agm.title}. ${agm.background}` : ""}
-					</div>
-				</div>
-				<div className="d-flex gap-2 ms-2">
-					{office && office.conversations.length > 0 ? (
+		<>
+			<div className="card mb-3">
+				<div className="card-header py-2 d-flex gap-2 align-items-center flex-wrap">
+					<label className="small fw-bold mb-0" htmlFor="rpg-contact">
+						Talk to
+					</label>
+					<select
+						id="rpg-contact"
+						className="form-select form-select-sm"
+						style={{ maxWidth: 260 }}
+						value={characterId}
+						disabled={sending}
+						onChange={(event) => selectCharacter(event.target.value)}
+					>
+						{contactGroups.map(({ group, contacts }) =>
+							contacts.length > 0 ? (
+								<optgroup key={group} label={group}>
+									{contacts.map((c) => (
+										<option key={c.id} value={c.id}>
+											{c.name}
+											{c.group === "Your players" || c.group === "Ownership"
+												? ""
+												: c.exists
+													? ` (${c.title})`
+													: ""}
+										</option>
+									))}
+								</optgroup>
+							) : null,
+						)}
+					</select>
+					{conversationId === undefined ? (
 						<select
 							className="form-select form-select-sm"
-							style={{ maxWidth: 220 }}
-							value={conversationId ?? ""}
+							style={{ maxWidth: 140 }}
+							value={channel}
 							disabled={sending}
-							onChange={(event) => {
-								const c = office.conversations.find(
-									(c2) => String(c2.id) === event.target.value,
-								);
-								if (c) {
-									openConversation(c);
-								} else {
-									startNew();
-								}
-							}}
+							aria-label="How to talk"
+							onChange={(event) =>
+								setChannel(event.target.value as RpgConversation["channel"])
+							}
 						>
-							<option value="">New conversation</option>
-							{office.conversations.map((c) => (
-								<option key={c.id} value={c.id}>
-									{c.title}
-								</option>
-							))}
+							<option value="office">Meet in person</option>
+							<option value="phone">Phone call</option>
+							<option value="text">Text message</option>
 						</select>
 					) : null}
-					<button
-						className="btn btn-sm btn-secondary text-nowrap"
-						onClick={startNew}
-						disabled={sending}
-					>
-						New
-					</button>
 				</div>
-			</div>
-			<div
-				className="card-body"
-				style={{ height: "55vh", minHeight: 300, overflowY: "auto" }}
-			>
-				<AiNotice status={status} onRecheck={recheck} checking={checking} />
-				{messages.length === 0 && ready ? (
-					<p className="text-body-secondary">
-						Start a conversation. Ask about the roster, standings, finances,
-						other teams or what you should do next.
-					</p>
-				) : null}
-				{messages.map((m) => (
-					<Message
-						key={m.id === -1 ? "pending" : m.id}
-						message={m}
-						onRegenerate={
-							m === lastMessage && m.role === "assistant" && !sending && ready
-								? regenerate
-								: undefined
-						}
-					/>
-				))}
-				{sending ? (
-					<>
-						{stream?.text ? (
-							<Message
-								message={{
-									id: -2,
-									role: "assistant",
-									text: stream.text,
-									gameDate: undefined as any,
-									createdAtMs: 0,
-								}}
-							/>
-						) : null}
-						<div className="d-flex align-items-center gap-2 mb-2">
-							<span className="text-body-secondary fst-italic">
-								{agm ? agm.firstName : "Your assistant"}{" "}
-								{PHASE_TEXT[stream?.phase ?? "waiting"] || "is thinking..."}
-							</span>
-							<button
-								className="btn btn-sm btn-outline-secondary"
-								onClick={cancel}
-							>
-								Cancel
-							</button>
+				<div className="card-header d-flex align-items-center py-2">
+					<div className="flex-grow-1">
+						<div className="fw-bold">
+							{agm ? `${agm.firstName} ${agm.lastName}` : "Assistant GM"}
 						</div>
-					</>
-				) : null}
-				{error ? <div className="alert alert-danger">{error}</div> : null}
-				<div ref={bottomRef} />
-			</div>
-			<div className="card-footer">
-				<form
-					className="d-flex gap-2"
-					onSubmit={(event) => {
-						event.preventDefault();
-						send();
-					}}
+						<div className="small text-body-secondary">
+							{agm ? `${agm.title}. ${agm.background}` : ""}
+						</div>
+						{office ? (
+							<div className="small mt-1" data-testid="relationship">
+								<span className="badge text-bg-light border me-1">
+									Trust: {office.relationship.trust}
+								</span>
+								<span className="badge text-bg-light border me-1">
+									Respect: {office.relationship.respect}
+								</span>
+								<span className="badge text-bg-light border">
+									Rapport: {office.relationship.rapport}
+								</span>
+							</div>
+						) : null}
+					</div>
+					<div className="d-flex gap-2 ms-2">
+						{office && office.conversations.length > 0 ? (
+							<select
+								className="form-select form-select-sm"
+								style={{ maxWidth: 220 }}
+								value={conversationId ?? ""}
+								disabled={sending}
+								onChange={(event) => {
+									const c = office.conversations.find(
+										(c2) => String(c2.id) === event.target.value,
+									);
+									if (c) {
+										openConversation(c);
+									} else {
+										startNew();
+									}
+								}}
+							>
+								<option value="">New conversation</option>
+								{office.conversations.map((c) => (
+									<option key={c.id} value={c.id}>
+										{c.title}
+									</option>
+								))}
+							</select>
+						) : null}
+						<button
+							className="btn btn-sm btn-secondary text-nowrap"
+							onClick={startNew}
+							disabled={sending}
+						>
+							New
+						</button>
+					</div>
+				</div>
+				<div
+					className="card-body"
+					style={{ height: "55vh", minHeight: 300, overflowY: "auto" }}
 				>
-					<textarea
-						className="form-control"
-						rows={2}
-						placeholder={
-							ready ? "Talk to your assistant GM..." : "AI is not available"
-						}
-						value={draft}
-						disabled={!ready}
-						onChange={(event) => setDraft(event.target.value)}
-						onKeyDown={(event) => {
-							if (event.key === "Enter" && !event.shiftKey) {
-								event.preventDefault();
-								send();
+					<AiNotice status={status} onRecheck={recheck} checking={checking} />
+					{office?.resolutions.map((r, i) => (
+						<div
+							key={i}
+							className={clsx(
+								"alert py-2",
+								r.status === "kept" ? "alert-success" : "alert-danger",
+							)}
+						>
+							Promise to {r.characterName} {r.status}: "{r.text}" ({r.reason}).
+						</div>
+					))}
+					{messages.length === 0 && ready ? (
+						<p className="text-body-secondary">
+							Start a conversation. Ask about the roster, standings, finances,
+							other teams or what you should do next.
+						</p>
+					) : null}
+					{messages.map((m) => (
+						<Message
+							key={m.id === -1 ? "pending" : m.id}
+							message={m}
+							onRegenerate={
+								m === lastMessage && m.role === "assistant" && !sending && ready
+									? regenerate
+									: undefined
 							}
+						/>
+					))}
+					{sending ? (
+						<>
+							{stream?.text ? (
+								<Message
+									message={{
+										id: -2,
+										role: "assistant",
+										text: stream.text,
+										gameDate: undefined as any,
+										createdAtMs: 0,
+									}}
+								/>
+							) : null}
+							<div className="d-flex align-items-center gap-2 mb-2">
+								<span className="text-body-secondary fst-italic">
+									{agm ? agm.firstName : "Your assistant"}{" "}
+									{PHASE_TEXT[stream?.phase ?? "waiting"] || "is thinking..."}
+								</span>
+								<button
+									className="btn btn-sm btn-outline-secondary"
+									onClick={cancel}
+								>
+									Cancel
+								</button>
+							</div>
+						</>
+					) : null}
+					{error ? <div className="alert alert-danger">{error}</div> : null}
+					<div ref={bottomRef} />
+				</div>
+				<div className="card-footer">
+					<form
+						className="d-flex gap-2"
+						onSubmit={(event) => {
+							event.preventDefault();
+							send();
 						}}
-					/>
-					<button
-						type="submit"
-						className="btn btn-primary"
-						disabled={!ready || sending || draft.trim() === ""}
 					>
-						Send
-					</button>
-				</form>
-				<div className="small text-body-secondary mt-1 d-flex flex-wrap gap-2">
-					{status?.model ? (
-						<span>
-							AI: {status.model} ({status.providerLabel})
-						</span>
-					) : null}
-					{office && office.usage.requests > 0 ? (
-						<span>
-							{office.usage.requests} requests,{" "}
-							{Math.round(office.usage.inputTokens / 1000)}k tokens in,{" "}
-							{Math.round(office.usage.outputTokens / 1000)}k out
-							{office.usage.estimated ? " (estimated)" : ""}, average{" "}
-							{formatMs(office.usage.avgMs)}
-						</span>
-					) : null}
-					{office && office.memoryCount > 0 ? (
-						<span>
-							{agm?.firstName ?? "They"} remembers {office.memoryCount} thing
-							{office.memoryCount === 1 ? "" : "s"}
-							{office.openCommitments.length > 0
-								? `, ${office.openCommitments.length} open promise${office.openCommitments.length === 1 ? "" : "s"}`
-								: ""}
-						</span>
-					) : null}
-					<a href="/settings/ai">AI Settings</a>
+						<textarea
+							className="form-control"
+							rows={2}
+							placeholder={
+								ready
+									? `Message ${agm?.firstName ?? ""}...`
+									: "AI is not available"
+							}
+							value={draft}
+							disabled={!ready}
+							onChange={(event) => setDraft(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter" && !event.shiftKey) {
+									event.preventDefault();
+									send();
+								}
+							}}
+						/>
+						<button
+							type="submit"
+							className="btn btn-primary"
+							disabled={!ready || sending || draft.trim() === ""}
+						>
+							Send
+						</button>
+					</form>
+					<div className="small text-body-secondary mt-1 d-flex flex-wrap gap-2">
+						{status?.model ? (
+							<span>
+								AI: {status.model} ({status.providerLabel})
+							</span>
+						) : null}
+						{office && office.usage.requests > 0 ? (
+							<span>
+								{office.usage.requests} requests,{" "}
+								{Math.round(office.usage.inputTokens / 1000)}k tokens in,{" "}
+								{Math.round(office.usage.outputTokens / 1000)}k out
+								{office.usage.estimated ? " (estimated)" : ""}, average{" "}
+								{formatMs(office.usage.avgMs)}
+							</span>
+						) : null}
+						<a href="/settings/ai">AI Settings</a>
+					</div>
 				</div>
 			</div>
-		</div>
+			{office ? <Promises promises={office.promises} /> : null}
+		</>
 	);
 };
+
+const PROMISE_BADGE: Record<RpgPromiseDisplay["status"], string> = {
+	open: "text-bg-secondary",
+	kept: "text-bg-success",
+	broken: "text-bg-danger",
+	none: "text-bg-secondary",
+};
+
+// Every promise, so the player can see what they owe and what happened
+export const Promises = ({ promises }: { promises: RpgPromiseDisplay[] }) => (
+	<Card title="Promises">
+		{promises.length === 0 ? (
+			<p className="text-body-secondary mb-0">
+				No promises yet. Promises you make in conversations are tracked here,
+				and the game checks the ones it can (budgets, minutes, extensions).
+			</p>
+		) : (
+			<ul className="list-unstyled mb-0 small">
+				{promises.slice(0, 12).map((p) => (
+					<li key={p.id} className="mb-2">
+						<span className={clsx("badge me-1", PROMISE_BADGE[p.status])}>
+							{p.status === "open" && p.overdue ? "overdue" : p.status}
+						</span>
+						{p.madeBy === "player" ? "You to " : "From "}
+						{p.characterName}: {p.text}
+						<span className="text-body-secondary">
+							{p.status === "open"
+								? ` (due ${p.dueText}${p.checkable ? ", the game will check" : ""})`
+								: p.resolution
+									? ` (${p.resolution})`
+									: ""}
+						</span>
+					</li>
+				))}
+			</ul>
+		)}
+	</Card>
+);
 
 const ExecutiveOffice = (props: View<"executiveOffice">) => {
 	useTitleBar({ title: "Executive Office" });

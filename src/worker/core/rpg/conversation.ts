@@ -16,6 +16,7 @@ import type {
 	RpgChatDisplayMessage,
 	RpgConversation,
 	RpgMessage,
+	RpgRelationship,
 	RpgStreamState,
 	RpgStructuredReply,
 } from "../../../common/rpgTypes.ts";
@@ -42,9 +43,20 @@ import {
 	ProtocolError,
 	RESPONSE_SCHEMA,
 } from "./ai/protocol.ts";
-import { getOrCreateAssistantGm } from "./characters.ts";
+import { ASSISTANT_GM_ID, getCharacter } from "./characters.ts";
+import { evaluateCommitments, overduePromises } from "./commitments.ts";
+import {
+	getRelationship,
+	recordRelationshipEvent,
+	relationshipPromptLine,
+} from "./relationships.ts";
 import { getRpgDb } from "./db.ts";
-import { answerLookups, gatherFacts } from "./facts.ts";
+import {
+	answerLookups,
+	gatherFacts,
+	homeTeamFor,
+	type FactsContext,
+} from "./facts.ts";
 import { groundCommitments, isRepetitive } from "./grounding.ts";
 import { formatGameDate, getGameDate } from "./gameStateApi.ts";
 import {
@@ -103,19 +115,54 @@ const pendingSummaries = new Map<number, Promise<void>>();
 // ---------------------------------------------------------------------------------------------------------------
 // Prompt pieces
 
-const buildSystemPrompt = async (character: RpgCharacter) => {
+const ROLE_SETUP: Record<RpgCharacter["role"], (team: string) => string> = {
+	assistantGm: (team) =>
+		`You work in the ${team} front office. You are talking with your boss, the GM (the player).`,
+	headCoach: (team) =>
+		`You coach the ${team}. You are talking with the GM (the player), who builds the roster and is your boss on personnel. You care about your rotation, your players' roles and winning games.`,
+	owner: (team) =>
+		`You own the ${team}. The GM (the player) works for you and answers to you. You judge them on results and on your own priorities.`,
+	rivalGm: (team) =>
+		`You run the ${team}. The person you are talking with is the GM of another team (the player). Be cordial but protect your team's interests and don't reveal your plans. You can discuss trade ideas, but no trade is agreed in conversation: a real offer has to be made through the trade screen.`,
+	player: (team) =>
+		`You are a professional basketball player for the ${team}. You are talking with the GM (the player), who controls your contract and your role. Speak like a pro athlete, in your own voice.`,
+};
+
+const CHANNEL_STYLE: Record<RpgConversation["channel"], string> = {
+	office: "This is an in-person meeting.",
+	phone: "This is a phone call: keep it conversational.",
+	text: "This is a text message exchange: reply in 1 to 3 short, casual sentences.",
+	email: "This is an email: write a short, professional email body.",
+};
+
+const buildSystemPrompt = async (
+	character: RpgCharacter,
+	channel: RpgConversation["channel"],
+	relationship: RpgRelationship,
+) => {
 	const t = await idb.cache.teams.get(character.tid);
-	const teamName = t ? `${t.region} ${t.name}` : "the team";
+	const team = t ? `${t.region} ${t.name}` : "a pro basketball team";
+	const overdue = await overduePromises(character.id);
+	const overdueLine =
+		overdue.length > 0
+			? `\nPromises the GM made you that are now overdue: ${overdue
+					.slice(0, 3)
+					.map((m) => `"${m.text}"`)
+					.join("; ")}. Bring them up if it fits.`
+			: "";
 
 	// Kept short on purpose: every token here is paid on every message with a small context window
-	return `You are ${character.firstName} ${character.lastName}, ${character.title} of the ${teamName}, a pro basketball team. You are talking with your boss, the GM (the player).
+	return `You are ${character.firstName} ${character.lastName}, ${character.title}. ${ROLE_SETUP[character.role](team)}
 Background: ${character.background}
 Personality: ${character.voice}
+What you want: ${character.motivations.join("; ")}.
+${relationshipPromptLine(relationship)}${overdueLine}
+${CHANNEL_STYLE[channel]}
 Rules:
-- You are a real person with your own opinions. Disagree, push back or say you don't know when that is honest. Don't flatter.
+- You are a real person with your own opinions and interests. Disagree, push back or say you don't know when that is honest. Don't flatter.
 - GAME FACTS are the only source of truth. Never invent players, stats, contracts, records, trades or news. If something isn't in the facts, look it up or say you don't know.
-- Ratings are scouting estimates. Talk about them like a front office would.
-- You can't make moves yourself. The GM executes trades, signings and releases. Never claim something was done.
+- Ratings are scouting estimates. Talk about them the way someone in your position would.
+- Nothing changes in the league because you say so. Trades, signings, releases and budgets are done by the GM in the game. Never claim something was done.
 - "commitments" are only for clear promises in this exchange, like "I'll get you more budget". A question, request, suggestion or plan you discuss is not a commitment. Usually the list is empty.
 - "memoryNotes" are lasting facts about the GM's preferences or decisions. Usually empty.
 - Answer the GM's latest message directly. Don't repeat or recap what you already said in this conversation, and only mention game facts that matter for this question.
@@ -177,14 +224,24 @@ const getChatMessages = async (conversationId: number) =>
 export const getConversationDisplay = async (conversationId: number) =>
 	(await getChatMessages(conversationId)).map(toDisplay);
 
-export const createConversation = async (characterId: string) => {
+const CHANNEL_TITLES: Record<RpgConversation["channel"], string> = {
+	office: "Meeting",
+	phone: "Phone call",
+	text: "Texts",
+	email: "Email",
+};
+
+export const createConversation = async (
+	characterId: string,
+	channel: RpgConversation["channel"] = "office",
+) => {
 	const db = await getRpgDb();
 	const date = await getGameDate();
 	const now = Date.now();
 	const conversation: RpgConversation = {
 		characterId,
-		channel: "office",
-		title: `Office meeting, ${formatGameDate(date)}`,
+		channel,
+		title: `${CHANNEL_TITLES[channel]}, ${formatGameDate(date)}`,
 		createdAt: date,
 		updatedAt: date,
 		createdAtMs: now,
@@ -281,7 +338,18 @@ const runModelTurn = async ({
 	userText: string;
 }): Promise<TurnResult> => {
 	const settings = await getAiSettingsSummary();
-	const system = await buildSystemPrompt(character);
+	const relationship = await getRelationship(character);
+	const system = await buildSystemPrompt(
+		character,
+		conversation.channel,
+		relationship,
+	);
+	const factsContext: FactsContext = {
+		knowledge: character.knowledge,
+		homeTeam: homeTeamFor(character.tid),
+		pid: character.pid,
+		role: character.role,
+	};
 	const contextLine = await getContextLine();
 	const budget = planBudget({
 		contextWindow: settings.contextWindow,
@@ -290,7 +358,7 @@ const runModelTurn = async ({
 		userTokens: estimateTokens(userText) + estimateTokens(contextLine) + 10,
 	});
 
-	const facts = await gatherFacts(userText, budget.facts);
+	const facts = await gatherFacts(userText, budget.facts, factsContext);
 	const memories = await retrieveMemories(
 		character.id,
 		userText,
@@ -400,7 +468,7 @@ const runModelTurn = async ({
 				150,
 				settings.contextWindow - settings.maxResponseTokens - used - 150,
 			);
-			const answer = await answerLookups(parsed.lookups, room);
+			const answer = await answerLookups(parsed.lookups, room, factsContext);
 			messages.push(
 				{
 					role: "assistant",
@@ -523,20 +591,22 @@ const maybeSummarize = async (conversationId: number) => {
 const runTurn = async ({
 	requestId,
 	conversationId,
+	characterId,
+	channel,
 	text,
 	regenerate,
 }: {
 	requestId: string;
 	conversationId?: number;
+	characterId?: string;
+	channel?: RpgConversation["channel"];
 	text?: string;
 	regenerate: boolean;
 }) => {
 	const active = startRequest(requestId);
-	const character = await getOrCreateAssistantGm();
 	const db = await getRpgDb();
 
 	let conversation: RpgConversation | undefined;
-	let createdConversation = false;
 	if (conversationId !== undefined) {
 		await pendingSummaries.get(conversationId);
 		conversation = await db.get("conversations", conversationId);
@@ -544,8 +614,20 @@ const runTurn = async ({
 			finishRequest(requestId, "error", "Conversation not found");
 			throw new Error("Conversation not found");
 		}
-	} else {
-		conversation = await createConversation(character.id);
+	}
+	const character = await getCharacter(
+		conversation?.characterId ?? characterId ?? ASSISTANT_GM_ID,
+	);
+	if (!character) {
+		finishRequest(requestId, "error", "That person isn't available.");
+		throw new Error("That person isn't available.");
+	}
+	// Promises are checked against the real game before every conversation, so characters know what happened
+	await evaluateCommitments();
+
+	let createdConversation = false;
+	if (!conversation) {
+		conversation = await createConversation(character.id, channel);
 		createdConversation = true;
 	}
 	const cid = conversation.id!;
@@ -621,7 +703,7 @@ const runTurn = async ({
 		addedIds.push(id);
 
 		await saveMemoriesFromReply({
-			characterId: character.id,
+			character,
 			reply: turn.reply,
 			gameDate,
 			conversationId: cid,
@@ -633,6 +715,16 @@ const runTurn = async ({
 			updatedAt: gameDate,
 			updatedAtMs: Date.now(),
 		});
+
+		if (turn.reply.feeling === "warmer" || turn.reply.feeling === "cooler") {
+			await recordRelationshipEvent(
+				character,
+				turn.reply.feeling === "warmer"
+					? "conversationWarmer"
+					: "conversationCooler",
+				`Conversation: ${trimToTokens(userText, 20)}`,
+			);
+		}
 
 		const saved = await db.get("messages", id);
 		active.state = { phase: "done", text: turn.reply.dialogue };
@@ -672,16 +764,22 @@ const runTurn = async ({
 
 export const sendMessageToCharacter = ({
 	conversationId,
+	characterId,
+	channel,
 	text,
 	requestId,
 }: {
 	conversationId?: number;
+	characterId?: string;
+	channel?: RpgConversation["channel"];
 	text: string;
 	requestId?: string;
 }) =>
 	runTurn({
 		requestId: requestId ?? `req-${Date.now()}`,
 		conversationId,
+		characterId,
+		channel,
 		text,
 		regenerate: false,
 	});

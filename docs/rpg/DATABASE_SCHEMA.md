@@ -25,6 +25,11 @@ never edit old ones. Planned stores for Phase 2: `relationships`, `memories`, `c
 
 - League export, import and clone don't include RPG data.
 - The cross-league career record (Phase 5) will need its own database because it outlives any one league.
+  | `relationships` | `id` (`from|to`) | `fromId`, `toId` | `RpgRelationship` (v3): trust, respect, rapport (-100..100), last 30 changes with reasons |
+
+Version 3 (2026-12-16): added `relationships`. Commitment memories gained `check` (how the game verifies it, with
+baseline), `due` (season and phase), `resolvedAt` and `resolution`. Characters gained `motivations`, `knowledge` and
+`pid` (old Assistant GM records are upgraded on read).
 
 Version 2 (2026-12-16): added `memories`. Conversations gained optional `summary` and `summarizedThroughMessageId`.
 Usage records gained `task`, `provider`, `ms` and `estimated`.

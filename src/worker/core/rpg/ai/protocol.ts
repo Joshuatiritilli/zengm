@@ -57,6 +57,7 @@ export const RESPONSE_SCHEMA = {
 		},
 		dialogue: { type: "string" },
 		tone: { type: "string" },
+		feeling: { type: "string", enum: ["warmer", "same", "cooler"] },
 		proposedActions: {
 			type: "array",
 			items: {
@@ -89,6 +90,7 @@ export const RESPONSE_SCHEMA = {
 		"lookups",
 		"dialogue",
 		"tone",
+		"feeling",
 		"proposedActions",
 		"commitments",
 		"memoryNotes",
@@ -99,8 +101,9 @@ export const RESPONSE_SCHEMA = {
 // Compact description of the format for the prompt (some providers can't enforce a schema, and small models follow
 // an example better than a schema anyway)
 export const FORMAT_INSTRUCTIONS = `Respond with only one JSON object, no other text:
-{"mode":"reply","lookups":[],"dialogue":"what you say","tone":"one word","proposedActions":[{"type":"trade|contract|roster|scouting|draft|finance|meeting|other","description":"..."}],"commitments":[{"madeBy":"player|character","description":"...","dueBy":"when, or unspecified"}],"memoryNotes":["lasting fact worth remembering"]}
+{"mode":"reply","lookups":[],"dialogue":"what you say","tone":"one word","feeling":"warmer|same|cooler","proposedActions":[{"type":"trade|contract|roster|scouting|draft|finance|meeting|other","description":"..."}],"commitments":[{"madeBy":"player|character","description":"...","dueBy":"when, or unspecified"}],"memoryNotes":["lasting fact worth remembering"]}
 - Use "mode":"lookup" with "lookups" like [{"type":"player","subject":"player name"}] only if you need information that is not in GAME FACTS. Types: roster (subject: team), player (subject: name), standings, schedule (subject: team), finances (subject: team), picks (subject: team), news. Leave dialogue empty when looking up.
+- "feeling": how you feel about the GM after this message. Usually "same".
 - proposedActions, commitments and memoryNotes may be empty lists. Only record commitments someone actually made.`;
 
 export type LookupRequest = { type: LookupType; subject: string };
@@ -224,6 +227,10 @@ export const parseResponse = (
 		reply: {
 			dialogue,
 			tone: cleanText(raw.tone, 30) || "neutral",
+			feeling:
+				raw.feeling === "warmer" || raw.feeling === "cooler"
+					? raw.feeling
+					: "same",
 			proposedActions,
 			commitments,
 			memoryNotes,

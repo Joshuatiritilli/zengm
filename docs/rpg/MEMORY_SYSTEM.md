@@ -17,10 +17,25 @@
   folded into `conversation.summary` in the background (task `summary`); the last 4 messages stay verbatim.
 - Confidentiality: memories are keyed by character id; a character's prompt only ever includes its own memories.
 
-## Planned (Phase 2+)
+## Promise follow-through (Phase 2, `commitments.ts`)
 
-- Commitments confirmed or broken by game code where possible (for example "more minutes" checked against box scores),
-  and status updates (`kept`, `broken`) with relationship consequences.
-- Memory for every character; visibility rules for what a character could plausibly know.
+When the GM makes a promise, the game classifies it and captures a baseline:
+
+| Kind      | Example                                 | Kept when                                                         |
+| --------- | --------------------------------------- | ----------------------------------------------------------------- |
+| budget    | "more scouting budget before the draft" | that budget level is above the baseline                           |
+| minutes   | "you'll get more minutes" (to a player) | after 5+ games, average minutes up by 3 or more                   |
+| extension | "we'll extend you this summer"          | the player's contract runs past the old end year                  |
+| manual    | "I'll look into a trade"                | never judged automatically; flagged to the character once overdue |
+
+Due dates come from the wording ("before the draft", "by the deadline", "next season"), default end of the regular
+season. Trading away the player a promise was about breaks it. Promises are evaluated when the office opens and before
+every conversation. A result updates the promise, changes the relationship, and adds a lasting memory ("The GM kept a
+promise to you...") so the character can bring it up years later. The office shows a Promises panel with every
+promise and its status.
+
+## Planned (Phase 3+)
+
+- More checkable promise types (trades, roles, luxury tax) and promises made by characters to the GM.
 - Distinguish objective history (ZenGM events), character knowledge, interpretations, personal memories and
   commitments (spec 6). Consider embeddings for retrieval if keyword matching proves too weak.

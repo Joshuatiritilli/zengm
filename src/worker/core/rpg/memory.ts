@@ -2,12 +2,14 @@
 // shared language model only ever sees the memories of the character it is currently playing.
 
 import type {
+	RpgCharacter,
 	RpgGameDate,
 	RpgMemory,
 	RpgStructuredReply,
 } from "../../../common/rpgTypes.ts";
 import { estimateTokens } from "./ai/context.ts";
 import { jaccard, keywords } from "./grounding.ts";
+import { prepareCommitment } from "./commitments.ts";
 import { getRpgDb } from "./db.ts";
 import { formatGameDate } from "./gameStateApi.ts";
 
@@ -20,22 +22,35 @@ export const getCharacterMemories = async (characterId: string) => {
 
 // Save the notes and commitments from a reply, skipping near-duplicates of what the character already remembers
 export const saveMemoriesFromReply = async ({
-	characterId,
+	character,
 	reply,
 	gameDate,
 	conversationId,
 	sourceMessageId,
 }: {
-	characterId: string;
+	character: RpgCharacter;
 	reply: RpgStructuredReply;
 	gameDate: RpgGameDate;
 	conversationId: number;
 	sourceMessageId: number;
 }) => {
+	const characterId = character.id;
 	const db = await getRpgDb();
 	const existing = await getCharacterMemories(characterId);
+	const commitmentChecks: Pick<RpgMemory, "check" | "due">[] = [];
+	for (const c of reply.commitments) {
+		commitmentChecks.push(
+			await prepareCommitment({
+				text: c.description,
+				madeBy: c.madeBy,
+				dueBy: c.dueBy,
+				character,
+			}),
+		);
+	}
 	const candidates: Omit<RpgMemory, "id">[] = [
-		...reply.commitments.map((c) => ({
+		...reply.commitments.map((c, i) => ({
+			...commitmentChecks[i],
 			characterId,
 			kind: "commitment" as const,
 			text: c.description,

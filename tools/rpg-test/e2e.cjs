@@ -85,12 +85,12 @@ const check = (name, ok, extra = "") => {
 		(await page.content()).includes("Your promise"),
 	);
 	await page
-		.waitForSelector("text=open promise", { timeout: 10000 })
+		.waitForSelector("text=the game will check", { timeout: 10000 })
 		.catch(() => {});
 	check(
-		"memory counter shown",
+		"promise listed in the promises panel",
 		(await page.evaluate(() => document.body.innerText)).includes(
-			"open promise",
+			"the game will check",
 		),
 	);
 

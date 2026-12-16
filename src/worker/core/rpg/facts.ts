@@ -8,6 +8,7 @@ import { idb } from "../../db/index.ts";
 import { g } from "../../util/index.ts";
 import { dedupeLines, estimateTokens } from "./ai/context.ts";
 import type { LookupRequest } from "./ai/protocol.ts";
+import type { RpgKnowledge } from "../../../common/rpgTypes.ts";
 import { runGameStateTool } from "./gameStateApi.ts";
 
 type Section = { title: string; lines: string[]; priority: number };
@@ -326,16 +327,55 @@ const render = (sections: Section[], maxTokens: number) => {
 	return output.join("\n");
 };
 
+// What a character is allowed to see (CLAUDE.md rule 7). Staff and ownership see the team's private finances; other
+// GMs see their own team as "home" and only public information about the user's team; players see their own situation
+// and public information.
+export type FactsContext = {
+	knowledge: RpgKnowledge;
+	// Team abbreviation used when a message says "we" or "our team". Undefined means the user's team.
+	homeTeam?: string;
+	pid?: number;
+	role?: string;
+};
+
+const INTERNAL_ONLY_LINE = /^Owner mood/;
+
+const filterSection = (
+	section: Section | undefined,
+	ctx: FactsContext,
+): Section | undefined => {
+	if (!section || ctx.knowledge === "internal") {
+		return section;
+	}
+	return {
+		...section,
+		lines: section.lines.filter((line) => !INTERNAL_ONLY_LINE.test(line)),
+	};
+};
+
+export const homeTeamFor = (tid: number) =>
+	tid === g.get("userTid") ? undefined : g.get("teamInfoCache")[tid]?.abbrev;
+
 // Facts relevant to a player message, within a token budget
-export const gatherFacts = async (message: string, maxTokens: number) => {
+export const gatherFacts = async (
+	message: string,
+	maxTokens: number,
+	ctx: FactsContext = { knowledge: "internal" },
+) => {
 	const topics = detectTopics(message);
 	const teams = await detectTeams(message);
 	const pids = await detectPlayers(message);
+	const home = ctx.homeTeam;
 
 	const sections: (Section | undefined)[] = [await briefingSection()];
 
+	if (ctx.pid !== undefined) {
+		sections.push(await playerSection(ctx.pid, 0));
+	}
 	for (const pid of pids) {
-		sections.push(await playerSection(pid, 1));
+		if (pid !== ctx.pid) {
+			sections.push(await playerSection(pid, 1));
+		}
 	}
 	for (const team of teams) {
 		sections.push(await rosterSection(team, 8, 2));
@@ -343,21 +383,31 @@ export const gatherFacts = async (message: string, maxTokens: number) => {
 
 	const generic = topics.size === 0 && teams.length === 0 && pids.length === 0;
 	if (topics.has("roster") || topics.has("trade") || generic) {
-		sections.push(await rosterSection(undefined, generic ? 6 : 10, 3));
+		sections.push(await rosterSection(home, generic ? 6 : 10, 3));
+	}
+	if (home !== undefined && (topics.has("trade") || generic)) {
+		// Other GMs are usually talking about a deal with the user's team
+		sections.push(await rosterSection(undefined, 8, 3));
 	}
 	if (topics.has("standings")) {
 		sections.push(await standingsSection(4));
 	}
 	if (topics.has("schedule") || generic) {
-		sections.push(await scheduleSection(undefined, 5));
+		sections.push(await scheduleSection(home, 5));
 	}
-	if (topics.has("finances")) {
-		sections.push(await financesSection(undefined, 4));
+	if (
+		ctx.knowledge !== "player" &&
+		(topics.has("finances") || ctx.role === "owner")
+	) {
+		sections.push(await financesSection(home, ctx.role === "owner" ? 2 : 4));
 	}
 	if (topics.has("picks") || topics.has("trade")) {
-		sections.push(await picksSection(undefined, 6));
+		sections.push(await picksSection(home, 6));
 		for (const team of teams) {
 			sections.push(await picksSection(team, 6));
+		}
+		if (home !== undefined) {
+			sections.push(await picksSection(undefined, 6));
 		}
 	}
 	if (topics.has("news")) {
@@ -365,7 +415,9 @@ export const gatherFacts = async (message: string, maxTokens: number) => {
 	}
 
 	return render(
-		sections.filter((s): s is Section => s !== undefined),
+		sections
+			.map((s) => filterSection(s, ctx))
+			.filter((s): s is Section => s !== undefined),
 		maxTokens,
 	);
 };
@@ -374,12 +426,17 @@ export const gatherFacts = async (message: string, maxTokens: number) => {
 export const answerLookups = async (
 	lookups: LookupRequest[],
 	maxTokens: number,
+	ctx: FactsContext = { knowledge: "internal" },
 ) => {
 	const sections: Section[] = [];
 	const errors: string[] = [];
 	for (const lookup of lookups) {
 		const subject = lookup.subject || undefined;
 		let section: Section | undefined;
+		if (lookup.type === "finances" && ctx.knowledge === "player") {
+			errors.push("You don't have access to team finances.");
+			continue;
+		}
 		if (lookup.type === "player") {
 			const pids = subject ? await detectPlayers(subject) : [];
 			if (pids.length === 0) {
@@ -403,13 +460,14 @@ export const answerLookups = async (
 			const team =
 				subject && !/^(us|our team|my team|we|mine|own)$/i.test(subject)
 					? subject
-					: undefined;
+					: ctx.homeTeam;
 			section = await fn(team);
 			if (!section) {
 				errors.push(`No team matches "${lookup.subject}".`);
 				continue;
 			}
 		}
+		section = filterSection(section, ctx);
 		if (section) {
 			sections.push(section);
 		}

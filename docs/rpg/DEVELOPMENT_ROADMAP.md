@@ -28,15 +28,15 @@ Remaining polish (small, do alongside Phase 2):
 - Include RPG data in league export/import/clone.
 - Show estimated cost (not just tokens) in the usage line.
 
-## Phase 2: Characters, relationships and memory
+## Phase 2: Characters, relationships and memory. DONE (first version, 2026-12-16)
 
-1. Generalize `characters.ts` into a character registry: Assistant GM, head coach (from ZenGM has no coach person, so
-   create one), owner, other teams' GMs, and on-demand characters for players and agents (linked by `pid`).
-2. Directional relationships store (`relationships`, keyed `[fromId, toId]`), bounded numeric changes only.
-3. Memory: persist `memoryNotes` and `commitments` from structured replies into `memories` and `commitments` stores;
-   significance scoring; retrieval of relevant memories into the prompt; summaries for long conversations.
-4. Knowledge boundaries: which conversations and events each character knows about.
-5. Talk to anyone from a contact directory.
+Done: character registry (Assistant GM, head coach, owner, other GMs, players), knowledge boundaries, directional
+relationships with bounded event-driven changes, memory retrieval and summaries, promise follow-through checked against
+ZenGM (budget, minutes, extensions), contacts and channels (meeting, phone, text), Promises panel. See
+CHARACTER_SYSTEM.md and MEMORY_SYSTEM.md.
+
+Left for later: agents and other staff types, relationships between characters, characters starting conversations
+(Phase 4), more checkable promise types.
 
 ## Phase 3: Conversational trade negotiations
 
