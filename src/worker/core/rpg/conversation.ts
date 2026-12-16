@@ -45,6 +45,7 @@ import {
 import { getOrCreateAssistantGm } from "./characters.ts";
 import { getRpgDb } from "./db.ts";
 import { answerLookups, gatherFacts } from "./facts.ts";
+import { groundCommitments, isRepetitive } from "./grounding.ts";
 import { formatGameDate, getGameDate } from "./gameStateApi.ts";
 import {
 	deleteMemoriesFromMessage,
@@ -115,7 +116,9 @@ Rules:
 - GAME FACTS are the only source of truth. Never invent players, stats, contracts, records, trades or news. If something isn't in the facts, look it up or say you don't know.
 - Ratings are scouting estimates. Talk about them like a front office would.
 - You can't make moves yourself. The GM executes trades, signings and releases. Never claim something was done.
-- Record promises in "commitments" and lasting facts about the GM's preferences or decisions in "memoryNotes".
+- "commitments" are only for clear promises in this exchange, like "I'll get you more budget". A question, request, suggestion or plan you discuss is not a commitment. Usually the list is empty.
+- "memoryNotes" are lasting facts about the GM's preferences or decisions. Usually empty.
+- Answer the GM's latest message directly. Don't repeat or recap what you already said in this conversation, and only mention game facts that matter for this question.
 - Talk naturally and briefly, usually 2 to 5 sentences, unless asked for detail.
 ${FORMAT_INSTRUCTIONS}`;
 };
@@ -345,6 +348,11 @@ const runModelTurn = async ({
 	let lookupsUsed: { type: string; subject: string }[] = [];
 	let attempts = 0;
 	let retriesLeft = settings.maxRetries;
+	let repetitionRetried = false;
+	const previousReplies = unsummarized
+		.filter((m) => m.role === "assistant")
+		.slice(-6)
+		.map((m) => m.text);
 
 	while (true) {
 		attempts += 1;
@@ -406,8 +414,32 @@ const runModelTurn = async ({
 			continue;
 		}
 
+		// Small models often restate what they already said. One corrective retry, then accept what we get.
+		const repetition = isRepetitive(parsed.reply.dialogue, previousReplies);
+		if (repetition.repetitive && !repetitionRetried) {
+			repetitionRetried = true;
+			active.state = { phase: "retrying", text: "" };
+			messages.push(
+				{ role: "assistant", content: trimToTokens(result.text, 150) },
+				{
+					role: "user",
+					content: `You are repeating what you already told the GM ("${trimToTokens(repetition.repeated[0] ?? "", 40)}"). Answer the GM's latest message directly with new information or a new angle, in the same JSON format.`,
+				},
+			);
+			continue;
+		}
+
+		// Promises are checked against the actual words, not taken from the model on faith
+		const reply = {
+			...parsed.reply,
+			commitments: groundCommitments({
+				reply: parsed.reply,
+				playerText: userText,
+			}),
+		};
+
 		return {
-			reply: parsed.reply,
+			reply,
 			result,
 			attempts,
 			lookups: lookupsUsed,

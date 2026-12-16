@@ -7,38 +7,11 @@ import type {
 	RpgStructuredReply,
 } from "../../../common/rpgTypes.ts";
 import { estimateTokens } from "./ai/context.ts";
+import { jaccard, keywords } from "./grounding.ts";
 import { getRpgDb } from "./db.ts";
 import { formatGameDate } from "./gameStateApi.ts";
 
-const STOP_WORDS = new Set(
-	"about above after again against also been before being below between both could does doing down during each from further have having here into itself just more most other over same should some such than that their them then there these they this those through under until very were what when where which while will with would your yours you'll we're it's i'm".split(
-		" ",
-	),
-);
-
-export const keywords = (text: string) =>
-	new Set(
-		text
-			.toLowerCase()
-			.replace(/[^\d 'a-z]+/g, " ")
-			.split(/\s+/)
-			.filter((w) => w.length >= 4 && !STOP_WORDS.has(w)),
-	);
-
-const similarity = (a: string, b: string) => {
-	const ka = keywords(a);
-	const kb = keywords(b);
-	if (ka.size === 0 || kb.size === 0) {
-		return a.trim().toLowerCase() === b.trim().toLowerCase() ? 1 : 0;
-	}
-	let shared = 0;
-	for (const w of ka) {
-		if (kb.has(w)) {
-			shared += 1;
-		}
-	}
-	return shared / Math.min(ka.size, kb.size);
-};
+export { keywords } from "./grounding.ts";
 
 export const getCharacterMemories = async (characterId: string) => {
 	const db = await getRpgDb();
@@ -89,8 +62,13 @@ export const saveMemoriesFromReply = async ({
 	];
 	let saved = 0;
 	for (const memory of candidates) {
+		// Re-promising the same open thing, or noting the same fact twice, isn't new
 		const duplicate = existing.some(
-			(m) => m.kind === memory.kind && similarity(m.text, memory.text) >= 0.75,
+			(m) =>
+				m.kind === memory.kind &&
+				(m.kind === "note" ||
+					(m.status === "open" && m.madeBy === memory.madeBy)) &&
+				jaccard(m.text, memory.text) >= 0.6,
 		);
 		if (!duplicate) {
 			await db.add("memories", memory);

@@ -20,4 +20,7 @@ Each time you play:
 AI Settings (Tools menu, or the link under the chat) shows whether the AI is connected, lets you test it, switch
 presets or models, and optionally use another computer on your home network or a paid service.
 
+Use Chrome or Edge. The browser built into the Claude desktop app fails to start the game (a SharedWorker loading
+error in that browser, not in the game code).
+
 Your saves live in the browser on this computer (IndexedDB), so use the same browser each time.

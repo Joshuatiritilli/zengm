@@ -15,12 +15,13 @@ Last updated: 2026-12-16
 ## Verified
 
 - Type check, lint and RPG unit tests pass.
-- End-to-end in a real browser against a stand-in Ollama server: 19 of 19 checks (see TESTING_STRATEGY.md).
+- End-to-end in a real browser against a stand-in Ollama server: 20 of 20 checks (see TESTING_STRATEGY.md).
 
-## Not yet verified
+## Real-model test (Josh's laptop, qwen3:8b, 2026-12-16)
 
-- A run with the real qwen3:8b model (can't be downloaded in the build environment). Speed, reply quality and JSON
-  reliability on Josh's laptop still need checking.
+- Chat works with real team data, about 10 seconds per reply.
+- Fixed after the test: false promises from questions, a missed real promise, and repeated points.
+- The Claude desktop app's built-in browser can't run the game; Chrome and Edge work.
 
 ## Next
 

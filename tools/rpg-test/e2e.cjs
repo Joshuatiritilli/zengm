@@ -67,6 +67,16 @@ const check = (name, ok, extra = "") => {
 	);
 	await page.screenshot({ path: "./local-reply.png" });
 
+	// 1b. A question must not be recorded as a promise
+	await send(
+		"Who is our best player, and should we try to extend his contract?",
+	);
+	await waitText("QUESTION_ANSWERED");
+	check(
+		"question not recorded as a promise",
+		!(await page.content()).includes("Your promise"),
+	);
+
 	// 2. Promise -> commitment + memory
 	await send("PROMISE: I will raise the scouting budget before the draft.");
 	await waitText("PROMISE_NOTED");

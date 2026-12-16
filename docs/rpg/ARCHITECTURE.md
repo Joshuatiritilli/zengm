@@ -100,5 +100,8 @@ See AI_PROVIDER.md for the AI pipeline in detail.
 - League export/import and cloning ignore RPG data.
 - The AI cannot take actions yet (by design until Phase 3).
 - Multi-tab: two tabs on the same league share the RPG database; concurrent sends in two tabs could interleave.
+- The Claude desktop app's built-in browser can't start ZenGM's SharedWorker (dynamic import error); Chrome and Edge
+  work.
 - Speed on real hardware is not measured yet (no model can be downloaded in the build container). Expect roughly
-  20-40 tokens/second for qwen3:8b on an 8 GB laptop GPU, so a typical reply takes 3-10 seconds.
+  20-40 tokens/second for qwen3:8b on an 8 GB laptop GPU. Josh's first laptop test (2026-12-16): about 10 seconds per
+  reply.

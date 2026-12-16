@@ -49,7 +49,8 @@ vision is in `docs/rpg/GAME_DESIGN.md`. Current progress is in `docs/rpg/CURRENT
 1. ZenGM is the source of truth for basketball, contracts, trades, finances and rules. Extend it; don't re-implement it
    without a documented reason.
 2. The language model never decides authoritative outcomes. It proposes; validated game code decides and records.
-   Model output is untrusted input: validate it (see `structuredReply.ts`).
+   Model output is untrusted input: validate it (see `ai/protocol.ts`), and check its claims against the
+   actual words or game state (see `grounding.ts` for promises).
 3. Never commit API keys. Keys live in `.rpg-ai-settings.json` or `.env.rpg` (both gitignored) and are read only by
    `tools/lib/rpg/`. The browser never receives a key.
 4. Keep the game playable at every milestone, and verify features in the real game in a browser, not only in tests.

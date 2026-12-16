@@ -122,6 +122,23 @@ const server = http.createServer(async (req, res) => {
 			commitments: [],
 			memoryNotes: [],
 		});
+	} else if (gm.includes("extend his contract?")) {
+		// Imitates qwen3:8b over-reporting a promise for a plain question
+		out = JSON.stringify({
+			mode: "reply",
+			lookups: [],
+			dialogue: "Our best guy is clearly worth a look. QUESTION_ANSWERED.",
+			tone: "thoughtful",
+			proposedActions: [],
+			commitments: [
+				{
+					madeBy: "player",
+					description: "Extend the best player's contract",
+					dueBy: "unspecified",
+				},
+			],
+			memoryNotes: [],
+		});
 	} else if (gm.includes("PROMISE")) {
 		out = JSON.stringify({
 			mode: "reply",

@@ -7,6 +7,10 @@
   `memoryNotes` and `commitments` of every reply. Near-duplicates (keyword similarity >= 0.75) are skipped. Commitments
   have significance 3 and status `open`; notes have significance 1. Regenerating or rolling back a reply deletes the
   memories it created.
+- Grounding (`grounding.ts`): a player commitment is kept only if a promise sentence in the player's message supports
+  it (not a question, has first-person promise language, not "I'll think about it"); clear player promises the model
+  missed are added from the player's own words, with a due date parsed where present ("before the draft"). Character
+  commitments must be supported by what the character said.
 - Retrieval: for each message, open commitments first, then notes ranked by keyword overlap with the message,
   significance and recency, within the memory token budget. This works across conversations.
 - Conversation summaries: when unsummarized history passes about a third of the context window, older messages are

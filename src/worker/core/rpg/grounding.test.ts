@@ -1,0 +1,119 @@
+import { assert, describe, test } from "vitest";
+import type { RpgStructuredReply } from "../../../common/rpgTypes.ts";
+import {
+	findPromiseSentences,
+	groundCommitments,
+	isRepetitive,
+} from "./grounding.ts";
+
+const reply = (
+	dialogue: string,
+	commitments: RpgStructuredReply["commitments"] = [],
+): RpgStructuredReply => ({
+	dialogue,
+	tone: "calm",
+	proposedActions: [],
+	commitments,
+	memoryNotes: [],
+});
+
+describe("promise grounding (cases from Josh's laptop test)", () => {
+	test("a question is not a promise, even if the model says so", () => {
+		const result = groundCommitments({
+			playerText:
+				"Who is our best player, and should we try to extend his contract?",
+			reply: reply("Our best player is Smith. Extending him makes sense.", [
+				{
+					madeBy: "player",
+					description: "Extend the best player's contract",
+					dueBy: "unspecified",
+				},
+			]),
+		});
+		assert.deepStrictEqual(result, []);
+	});
+
+	test("a clear promise is recorded even if the model missed it", () => {
+		const result = groundCommitments({
+			playerText:
+				"I promise I'll get you more scouting budget before the draft.",
+			reply: reply("I'll hold you to that.", [
+				{
+					madeBy: "player",
+					description: "Extend the best player's contract",
+					dueBy: "unspecified",
+				},
+			]),
+		});
+		assert.strictEqual(result.length, 1);
+		assert.strictEqual(result[0]!.madeBy, "player");
+		assert.include(result[0]!.description, "scouting budget");
+		assert.strictEqual(result[0]!.dueBy, "before the draft");
+	});
+
+	test("the model's wording is kept when it matches a real promise", () => {
+		const result = groundCommitments({
+			playerText: "I'll get you more scouting budget.",
+			reply: reply("Thanks.", [
+				{
+					madeBy: "player",
+					description: "Increase the scouting budget",
+					dueBy: "unspecified",
+				},
+			]),
+		});
+		assert.deepStrictEqual(
+			result.map((c) => c.description),
+			["Increase the scouting budget"],
+		);
+	});
+
+	test("character promises must appear in what the character said", () => {
+		const result = groundCommitments({
+			playerText: "What do you think of our bench?",
+			reply: reply("I'll put together a list of bench upgrades by Friday.", [
+				{ madeBy: "character", description: "List bench upgrades", dueBy: "" },
+				{ madeBy: "character", description: "Fire the coach", dueBy: "" },
+			]),
+		});
+		assert.deepStrictEqual(
+			result.map((c) => c.description),
+			["List bench upgrades"],
+		);
+	});
+
+	test("non-committal phrases are not promises", () => {
+		assert.deepStrictEqual(
+			findPromiseSentences(
+				"I'll think about it. We'll see how the season goes. Maybe I'll raise the budget.",
+			),
+			[],
+		);
+		assert.strictEqual(
+			findPromiseSentences("You'll get your extension. Is that okay?").length,
+			1,
+		);
+	});
+});
+
+describe("repetition", () => {
+	const earlier = [
+		"We're 10-5 and sitting third in the East. Our defense has been the story, and Smith is playing like an All-Star.",
+	];
+	test("flags a reply that restates earlier points", () => {
+		assert.isTrue(
+			isRepetitive(
+				"We're 10-5, third in the East. Smith is playing like an All-Star.",
+				earlier,
+			).repetitive,
+		);
+	});
+	test("allows a reply with new content", () => {
+		assert.isFalse(
+			isRepetitive(
+				"For the extension, his agent will want four years. I'd cap it at three and keep cap room for free agency.",
+				earlier,
+			).repetitive,
+		);
+	});
+});

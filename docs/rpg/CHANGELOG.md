@@ -2,6 +2,13 @@
 
 ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work only.
 
+## 2026-12-16: Fixes from the first real-laptop test (qwen3:8b)
+
+- Promises are checked against the actual words (`grounding.ts`): questions are no longer recorded as promises, and a
+  clear player promise ("I'll get you more scouting budget before the draft") is recorded even if the model misses it.
+- Repetition check: a reply that mostly restates earlier replies gets one corrective retry. Prompt rules tightened.
+- Duplicate-promise check only compares against open promises by the same person.
+
 ## 2026-12-16: Free local AI (Ollama) by default
 
 - AI service rebuilt around providers: Ollama (default, qwen3:8b), LM Studio, custom OpenAI-compatible, and optional
