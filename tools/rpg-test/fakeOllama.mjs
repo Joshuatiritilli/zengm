@@ -68,6 +68,12 @@ const server = http.createServer(async (req, res) => {
 			hasOwnerMood: all.includes("Owner mood"),
 			textChannel: all.includes("text message exchange"),
 			keptMemory: all.includes("kept a promise"),
+			hasFreeAgents: all.includes("Free agents (unsigned"),
+			hasTradeStatus: all.includes("requires a trade"),
+			hasSituation: all.includes("realistically do"),
+			hasAffordability:
+				all.includes("affordable for you") ||
+				all.includes("AFFORDABLE for you"),
 		}) + "\n",
 	);
 	if (r.model !== "qwen3:8b" && r.model !== "qwen3:4b") {

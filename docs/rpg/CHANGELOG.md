@@ -2,6 +2,14 @@
 
 ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work only.
 
+## 2026-12-16: Free agents vs trades, realistic asks (from Josh's play session)
+
+- New read-only query `get_free_agents` (asking contracts, affordable or not under ZenGM's cap rules).
+- Every player in a prompt is labeled: on your team, free agent (can be signed), on another team (requires a trade),
+  or draft prospect. Other teams' rosters are labeled as requiring a trade. New lookup type `freeagents`.
+- Staff and owner get a "what your team can realistically do" section computed by the game: cap space and signing
+  rules, roster spots, trade assets, and how rarely stars are traded. Prompt rule: only ask for achievable moves.
+
 ## 2026-12-16: Roadmap
 
 - Added Phase 3.5, Basketball staff (hire, pay and fire coaches and scouts, with effects through ZenGM budget levels).

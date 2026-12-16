@@ -19,6 +19,7 @@ names get "No current player matches X. Do not invent one."
 | `get_player`          | `pid`                             | Profile, contract, injury, birth, college, draft, awards, career by season                                                                                                            |
 | `get_schedule`        | `team?, numUpcoming?, numRecent?` | Upcoming opponents and recent results                                                                                                                                                 |
 | `get_team_finances`   | `team?`                           | Revenue and expense breakdown, profit, cash, attendance, ticket price, hype, population, payroll, owner mood (own team only)                                                          |
+| `get_free_agents`     | `limit?`                          | Best free agents with asking contract and whether the user can afford them under ZenGM cap rules, plus cap space                                                                      |
 | `get_draft_picks`     | `team?`                           | Owned picks with origin                                                                                                                                                               |
 | `get_league_news`     | `limit?`                          | Recent events this season                                                                                                                                                             |
 

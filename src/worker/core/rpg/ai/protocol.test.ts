@@ -133,6 +133,9 @@ describe("extractPartialDialogue", () => {
 			"Line one\nLine two",
 		);
 		// Incomplete escape at the end is held back
-		assert.strictEqual(extractPartialDialogue(String.raw`{"dialogue":"Caf\u00`), "Caf");
+		assert.strictEqual(
+			extractPartialDialogue(String.raw`{"dialogue":"Caf\u00`),
+			"Caf",
+		);
 	});
 });
