@@ -156,3 +156,90 @@ export const isRepetitive = (dialogue: string, previous: string[]) => {
 		repeated,
 	};
 };
+
+// Words that are often capitalized at the start of a sentence or in basketball talk, never part of a person's name
+const NOT_NAMES = new Set(
+	"I The We Our Your You He She They It If But And So Let Let's Look Listen Honestly Sure Yes No Okay Ok Well Right Now Then Also That This These Those What Why How When Where Who Hey Boss Coach GM General Manager Head Assistant Owner East West Eastern Western Conference League Finals Playoffs Draft Trade Deadline Free Agency Agent All Star All-Star MVP Rookie Year Season Regular Preseason Summer Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April May June July August September October November December Christmas NBA Mr Mrs Ms Dr".split(
+		" ",
+	),
+);
+
+// Two-word capitalized names in a reply that aren't anyone in this league. Small models sometimes bring in real-world
+// players from their training data; the game catches that and asks for a rewrite.
+export const findUnknownNames = (
+	dialogue: string,
+	known: { fullNames: Set<string>; words: Set<string> },
+) => {
+	const unknown: string[] = [];
+	const pattern =
+		/\b([A-Z][A-Za-z]+(?:['’-][A-Za-z]+)?)\s+([A-Z][A-Za-z]+(?:['’-][A-Za-z]+)?)\b/g;
+	for (const match of dialogue.matchAll(pattern)) {
+		const [full, first, last] = match as unknown as [string, string, string];
+		if (NOT_NAMES.has(first!) || NOT_NAMES.has(last!)) {
+			continue;
+		}
+		if (known.fullNames.has(full.toLowerCase())) {
+			continue;
+		}
+		if (
+			known.words.has(last!.toLowerCase()) ||
+			(known.words.has(first!.toLowerCase()) &&
+				known.words.has(last!.toLowerCase()))
+		) {
+			continue;
+		}
+		if (!unknown.includes(full)) {
+			unknown.push(full);
+		}
+	}
+	return unknown;
+};
+
+// The 30 real NBA nicknames. In a league with fictional team names, a reply using one of these is wrong unless the
+// league really has a team by that name.
+const REAL_NBA_NICKNAMES = [
+	"Hawks",
+	"Celtics",
+	"Nets",
+	"Hornets",
+	"Bulls",
+	"Cavaliers",
+	"Cavs",
+	"Mavericks",
+	"Mavs",
+	"Nuggets",
+	"Pistons",
+	"Warriors",
+	"Rockets",
+	"Pacers",
+	"Clippers",
+	"Lakers",
+	"Grizzlies",
+	"Heat",
+	"Bucks",
+	"Timberwolves",
+	"Pelicans",
+	"Knicks",
+	"Thunder",
+	"Magic",
+	"76ers",
+	"Sixers",
+	"Suns",
+	"Trail Blazers",
+	"Blazers",
+	"Kings",
+	"Spurs",
+	"Raptors",
+	"Jazz",
+	"Wizards",
+];
+
+export const findWrongTeamNames = (
+	dialogue: string,
+	leagueTeamWords: Set<string>,
+) =>
+	REAL_NBA_NICKNAMES.filter(
+		(name) =>
+			!leagueTeamWords.has(name.toLowerCase()) &&
+			new RegExp(String.raw`\b${name}\b`).test(dialogue),
+	);

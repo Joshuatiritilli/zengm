@@ -57,7 +57,12 @@ import {
 	homeTeamFor,
 	type FactsContext,
 } from "./facts.ts";
-import { groundCommitments, isRepetitive } from "./grounding.ts";
+import {
+	findUnknownNames,
+	findWrongTeamNames,
+	groundCommitments,
+	isRepetitive,
+} from "./grounding.ts";
 import { formatGameDate, getGameDate } from "./gameStateApi.ts";
 import {
 	deleteMemoriesFromMessage,
@@ -151,8 +156,11 @@ const buildSystemPrompt = async (
 					.join("; ")}. Bring them up if it fits.`
 			: "";
 
+	const league = await idb.meta.get("leagues", g.get("lid"));
+	const leagueLine = league?.name ? `League: "${league.name}". ` : "";
+
 	// Kept short on purpose: every token here is paid on every message with a small context window
-	return `You are ${character.firstName} ${character.lastName}, ${character.title}. ${ROLE_SETUP[character.role](team)}
+	return `${leagueLine}You are ${character.firstName} ${character.lastName}, ${character.title}. ${ROLE_SETUP[character.role](team)}
 Background: ${character.background}
 Personality: ${character.voice}
 What you want: ${character.motivations.join("; ")}.
@@ -160,7 +168,7 @@ ${relationshipPromptLine(relationship)}${overdueLine}
 ${CHANNEL_STYLE[channel]}
 Rules:
 - You are a real person with your own opinions and interests. Disagree, push back or say you don't know when that is honest. Don't flatter.
-- GAME FACTS are the only source of truth. Never invent players, stats, contracts, records, trades or news. If something isn't in the facts, look it up or say you don't know.
+- This league is its own world. Even if players have real names, their teams, contracts, ratings and stats here are different from real life. Teams are named after real cities but are fictional (always use the full team name from GAME FACTS, never a real NBA team name). The real NBA and its teams don't exist here. Use only this league's data. GAME FACTS are the only source of truth. Never invent players, stats, contracts, records, trades or news. If something isn't in the facts, look it up or say you don't know.
 - Only ask for or suggest moves the team can realistically make, given "What your team can realistically do". Don't ask the GM to land stars the team can't afford or trade for.
 - Players on other teams can only be acquired by trade. Only players marked FREE AGENT can be signed. Don't confuse the two.
 - Ratings are scouting estimates. Talk about them the way someone in your position would.
@@ -315,6 +323,37 @@ const callModel = async ({
 	return result;
 };
 
+// Every name that legitimately exists in this league, plus words already in the prompt
+const knownNames = async (promptTexts: string[]) => {
+	const fullNames = new Set<string>();
+	const words = new Set<string>();
+	const addWords = (text: string) => {
+		for (const w of text.toLowerCase().match(/[a-z]+(?:['’-][a-z]+)?/g) ?? []) {
+			words.add(w);
+		}
+	};
+	for (const p of await idb.cache.players.getAll()) {
+		fullNames.add(`${p.firstName} ${p.lastName}`.toLowerCase());
+		addWords(p.lastName);
+	}
+	const teamWords = new Set<string>();
+	for (const t of await idb.cache.teams.getAll()) {
+		addWords(`${t.region} ${t.name} ${t.abbrev}`);
+		for (const w of `${t.region} ${t.name}`.toLowerCase().split(/\s+/)) {
+			teamWords.add(w);
+		}
+	}
+	const db = await getRpgDb();
+	for (const c of await db.getAll("characters")) {
+		fullNames.add(`${c.firstName} ${c.lastName}`.toLowerCase());
+		addWords(`${c.firstName} ${c.lastName}`);
+	}
+	for (const text of promptTexts) {
+		addWords(text);
+	}
+	return { fullNames, words, teamWords };
+};
+
 // ---------------------------------------------------------------------------------------------------------------
 // The turn itself
 
@@ -419,6 +458,7 @@ const runModelTurn = async ({
 	let attempts = 0;
 	let retriesLeft = settings.maxRetries;
 	let repetitionRetried = false;
+	let namesRetried = false;
 	const previousReplies = unsummarized
 		.filter((m) => m.role === "assistant")
 		.slice(-6)
@@ -497,6 +537,27 @@ const runModelTurn = async ({
 				},
 			);
 			continue;
+		}
+
+		// Real-world players from the model's training data don't exist in this league
+		if (!namesRetried) {
+			const known = await knownNames(messages.map((m) => m.content));
+			const unknown = [
+				...findUnknownNames(parsed.reply.dialogue, known),
+				...findWrongTeamNames(parsed.reply.dialogue, known.teamWords),
+			];
+			if (unknown.length > 0) {
+				namesRetried = true;
+				active.state = { phase: "retrying", text: "" };
+				messages.push(
+					{ role: "assistant", content: trimToTokens(result.text, 150) },
+					{
+						role: "user",
+						content: `${unknown.slice(0, 3).join(", ")} ${unknown.length === 1 ? "is" : "are"} not in this league. This is a fictional league: only mention players, teams and people from GAME FACTS. Answer again in the same JSON format.`,
+					},
+				);
+				continue;
+			}
 		}
 
 		// Promises are checked against the actual words, not taken from the model on faith

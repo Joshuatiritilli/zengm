@@ -2,6 +2,14 @@
 
 ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work only.
 
+## 2026-12-16: Stay inside this league (real names, fictional teams, multiple leagues)
+
+- Every prompt names the current league and says this league is its own world: players may have real names, but their
+  teams, contracts and stats come only from GAME FACTS; teams are real cities with fictional names.
+- Replies are checked for people not in this league and for real NBA team names (`findUnknownNames`,
+  `findWrongTeamNames` in `grounding.ts`); the character answers again once, with a correction.
+- Each league already keeps its own RPG database, so characters never mix leagues.
+
 ## 2026-12-16: Free agents vs trades, realistic asks (from Josh's play session)
 
 - New read-only query `get_free_agents` (asking contracts, affordable or not under ZenGM's cap rules).

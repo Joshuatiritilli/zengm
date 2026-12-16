@@ -105,6 +105,26 @@ const server = http.createServer(async (req, res) => {
 			commitments: [],
 			memoryNotes: [],
 		});
+	} else if (last.includes("not in this league")) {
+		out = JSON.stringify({
+			mode: "reply",
+			lookups: [],
+			dialogue: "My mistake. Sticking to our league. NAMES_FIXED.",
+			tone: "calm",
+			proposedActions: [],
+			commitments: [],
+			memoryNotes: [],
+		});
+	} else if (gm.includes("REALNAMES")) {
+		out = JSON.stringify({
+			mode: "reply",
+			lookups: [],
+			dialogue: "We should chase LeBron James like the Lakers did.",
+			tone: "eager",
+			proposedActions: [],
+			commitments: [],
+			memoryNotes: [],
+		});
 	} else if (gm.includes("BADJSON")) {
 		out = "Sure boss, here's what I think: we should trade.";
 	} else if (last.includes("LOOKUP RESULTS")) {

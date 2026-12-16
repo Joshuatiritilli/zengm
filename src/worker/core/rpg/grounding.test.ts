@@ -2,6 +2,8 @@ import { assert, describe, test } from "vitest";
 import type { RpgStructuredReply } from "../../../common/rpgTypes.ts";
 import {
 	findPromiseSentences,
+	findUnknownNames,
+	findWrongTeamNames,
 	groundCommitments,
 	isRepetitive,
 } from "./grounding.ts";
@@ -114,6 +116,52 @@ describe("repetition", () => {
 				"For the extension, his agent will want four years. I'd cap it at three and keep cap room for free agency.",
 				earlier,
 			).repetitive,
+		);
+	});
+});
+
+describe("unknown names", () => {
+	const known = {
+		fullNames: new Set(["marcus webb"]),
+		words: new Set(["webb", "boston", "massacre", "denver"]),
+	};
+	test("flags real-world players that aren't in the league", () => {
+		assert.deepStrictEqual(
+			findUnknownNames(
+				"We should go after LeBron James or Kevin Durant. Marcus Webb is fine.",
+				known,
+			),
+			["LeBron James", "Kevin Durant"],
+		);
+	});
+	test("ignores league names, teams and basketball phrases", () => {
+		assert.deepStrictEqual(
+			findUnknownNames(
+				"Marcus Webb and the Boston Massacre lead the Eastern Conference. Free Agency opens soon, Coach.",
+				known,
+			),
+			[],
+		);
+	});
+});
+
+describe("real NBA team names", () => {
+	test("flags real nicknames the league doesn't use", () => {
+		assert.deepStrictEqual(
+			findWrongTeamNames(
+				"He'd fit with the Lakers. The Atlanta Gold Club need him.",
+				new Set(["atlanta", "gold", "club"]),
+			),
+			["Lakers"],
+		);
+	});
+	test("allows a nickname the league really has", () => {
+		assert.deepStrictEqual(
+			findWrongTeamNames(
+				"The Lakers are hot.",
+				new Set(["los", "angeles", "lakers"]),
+			),
+			[],
 		);
 	});
 });

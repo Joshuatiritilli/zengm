@@ -142,6 +142,14 @@ const lastRequest = () => {
 	check("coach told what the team can realistically do", fr.hasSituation);
 	check("free agents marked affordable or not", fr.hasAffordability);
 
+	// Real-world names that aren't in this league get rewritten
+	await send("REALNAMES who should we chase?");
+	await waitText("NAMES_FIXED");
+	check(
+		"real-world names caught and rewritten",
+		!(await page.innerText("body")).includes("LeBron"),
+	);
+
 	// Promise follow-through: scouting budget, checked by the game
 	await choose("assistant-gm");
 	await send("PROMISE: I will raise the scouting budget before the draft.");
