@@ -1,64 +1,123 @@
-// Franchise RPG: conversation engine (Phase 1: the Assistant GM).
+// Franchise RPG: conversation engine. Built to work well with a small local model (qwen3:8b with a 4096-token
+// context by default) and with any other provider.
 //
 // Flow for one player message:
-// 1. Append the player's message (with a short game-date header the model sees but the UI hides).
-// 2. Ask the model through the local bridge, giving it the read-only game-state tools.
-// 3. While the model asks for tools, run them against ZenGM's real state and send results back.
-// 4. The final answer is structured JSON (dialogue + proposed actions + commitments + memory notes), validated here.
-// 5. Everything is stored in the RPG database. If anything fails, this turn's records are rolled back.
-//
-// History is append-only, which keeps the model's earlier reasoning valid and the prompt cache warm.
+// 1. The game gathers the facts the message is about (roster, player, standings...) and the character's relevant
+//    memories, and fits them, a summary of older conversation, and the most recent messages into the context budget.
+// 2. The model answers in a provider-neutral JSON protocol (ai/protocol.ts). If it needs more information it may ask
+//    for one round of lookups, which game code validates and answers.
+// 3. Invalid output gets a short corrective retry (up to the configured limit). Nothing is saved until a valid reply
+//    exists, so malformed output can never corrupt the save.
+// 4. The reply, its proposals, commitments and memory notes are stored in the RPG database. If anything fails or the
+//    player cancels, this turn's records are rolled back.
 
 import type {
-	RpgApiMessage,
 	RpgCharacter,
-	RpgContentBlock,
-	RpgTextBlock,
-	RpgToolResultBlock,
-	RpgToolUseBlock,
 	RpgChatDisplayMessage,
 	RpgConversation,
 	RpgMessage,
-	RpgToolCallSummary,
+	RpgStreamState,
+	RpgStructuredReply,
 } from "../../../common/rpgTypes.ts";
 import { g } from "../../util/index.ts";
 import { idb } from "../../db/index.ts";
-import { bridgeChat, RpgBridgeError } from "./bridgeClient.ts";
-import { parseStructuredReply, REPLY_SCHEMA } from "./structuredReply.ts";
+import {
+	generate,
+	getAiSettingsSummary,
+	RpgAiError,
+	type AiMessage,
+	type AiTask,
+	type GenerateResult,
+} from "./ai/aiClient.ts";
+import {
+	estimateTokens,
+	fitRecentMessages,
+	planBudget,
+	trimToTokens,
+} from "./ai/context.ts";
+import {
+	extractPartialDialogue,
+	FORMAT_INSTRUCTIONS,
+	parseResponse,
+	ProtocolError,
+	RESPONSE_SCHEMA,
+} from "./ai/protocol.ts";
 import { getOrCreateAssistantGm } from "./characters.ts";
 import { getRpgDb } from "./db.ts";
+import { answerLookups, gatherFacts } from "./facts.ts";
+import { formatGameDate, getGameDate } from "./gameStateApi.ts";
 import {
-	formatGameDate,
-	gameStateTools,
-	getGameDate,
-	runGameStateTool,
-} from "./gameStateApi.ts";
+	deleteMemoriesFromMessage,
+	retrieveMemories,
+	saveMemoriesFromReply,
+} from "./memory.ts";
 
-const MAX_TOOL_ROUNDS = 8;
+// ---------------------------------------------------------------------------------------------------------------
+// Live request state, polled by the UI for streaming text and progress, and used to cancel.
+
+type ActiveRequest = {
+	state: RpgStreamState;
+	controller: AbortController;
+};
+const requests = new Map<string, ActiveRequest>();
+
+const startRequest = (requestId: string) => {
+	const active: ActiveRequest = {
+		state: { phase: "preparing", text: "" },
+		controller: new AbortController(),
+	};
+	requests.set(requestId, active);
+	return active;
+};
+
+const finishRequest = (
+	requestId: string,
+	phase: "done" | "error" | "cancelled",
+	error?: string,
+) => {
+	const active = requests.get(requestId);
+	if (active) {
+		active.state = { ...active.state, phase, error };
+		// Keep the final state briefly so the UI's last poll sees it
+		setTimeout(() => requests.delete(requestId), 30_000);
+	}
+};
+
+export const getStreamState = (requestId: string): RpgStreamState => {
+	return requests.get(requestId)?.state ?? { phase: "waiting", text: "" };
+};
+
+export const cancelRequest = (requestId: string) => {
+	const active = requests.get(requestId);
+	if (active && !["done", "error", "cancelled"].includes(active.state.phase)) {
+		active.controller.abort();
+		return true;
+	}
+	return false;
+};
+
+// Background summaries run after a reply is shown. The next turn in the same conversation waits for them.
+const pendingSummaries = new Map<number, Promise<void>>();
+
+// ---------------------------------------------------------------------------------------------------------------
+// Prompt pieces
 
 const buildSystemPrompt = async (character: RpgCharacter) => {
 	const t = await idb.cache.teams.get(character.tid);
 	const teamName = t ? `${t.region} ${t.name}` : "the team";
-	const userName = g.get("userTid") === character.tid ? "the GM" : "a GM";
 
-	return `You are ${character.firstName} ${character.lastName}, ${character.title} of the ${teamName}, a professional basketball franchise. You are talking with your boss, ${userName} and President of Basketball Operations (the player of this game). This is a basketball franchise role-playing game built on a statistical league simulation.
-
-Who you are:
-- Background: ${character.background}
-- Personality: ${character.voice}
-- You are a real person with your own views. You can disagree, push back, express doubt or say you don't know. You do not flatter the boss or agree with everything.
-
-How you work:
-- The league simulation is the only source of truth. Use your tools to look up rosters, standings, players, schedules, finances, draft picks and news before stating facts. Never invent players, statistics, contracts, records or transactions. If a tool can't answer something, say you don't have that information.
-- Player ratings you see are scouting estimates, not exact values. Talk about them the way a front office would, not as raw numbers unless asked.
-- Money amounts come from the tools; quote them as given.
-- You cannot make trades, sign or release players, or change anything in the league yourself. Right now the boss executes moves through the team's normal trade, roster and free agency screens. You can analyze, recommend and prepare options. Don't claim anything was done.
-- If the boss promises you something, or you promise to do something, record it in "commitments". Record lasting facts about the boss's preferences and decisions in "memoryNotes".
-- Each message from the boss starts with a bracketed context line with the current in-game date. Use it to know when you are, but don't repeat it back.
-
-Style:
-- Speak naturally, like a colleague in the office or on a call. Keep replies short unless the boss asks for detail: usually 2 to 6 sentences. Use plain text; short lists are fine when comparing options.
-- Put everything you say in the "dialogue" field of your final answer.`;
+	// Kept short on purpose: every token here is paid on every message with a small context window
+	return `You are ${character.firstName} ${character.lastName}, ${character.title} of the ${teamName}, a pro basketball team. You are talking with your boss, the GM (the player).
+Background: ${character.background}
+Personality: ${character.voice}
+Rules:
+- You are a real person with your own opinions. Disagree, push back or say you don't know when that is honest. Don't flatter.
+- GAME FACTS are the only source of truth. Never invent players, stats, contracts, records, trades or news. If something isn't in the facts, look it up or say you don't know.
+- Ratings are scouting estimates. Talk about them like a front office would.
+- You can't make moves yourself. The GM executes trades, signings and releases. Never claim something was done.
+- Record promises in "commitments" and lasting facts about the GM's preferences or decisions in "memoryNotes".
+- Talk naturally and briefly, usually 2 to 5 sentences, unless asked for detail.
+${FORMAT_INSTRUCTIONS}`;
 };
 
 const getContextLine = async () => {
@@ -68,8 +127,13 @@ const getContextLine = async () => {
 		g.get("userTid"),
 	]);
 	const record = ts ? `, record ${ts.won}-${ts.lost}` : "";
-	return `[Context: ${formatGameDate(date)}${record}]`;
+	return `[${formatGameDate(date)}${record}]`;
 };
+
+// How earlier assistant turns appear in the prompt: the same JSON shape the model is asked to produce, but only the
+// dialogue, so it stays cheap and the model keeps answering in JSON
+const assistantHistoryText = (m: RpgMessage) =>
+	JSON.stringify({ mode: "reply", dialogue: m.text });
 
 const toDisplay = (m: RpgMessage): RpgChatDisplayMessage => ({
 	id: m.id!,
@@ -77,9 +141,13 @@ const toDisplay = (m: RpgMessage): RpgChatDisplayMessage => ({
 	text: m.text,
 	structured: m.structured,
 	toolCalls: m.toolCalls,
+	meta: m.meta,
 	gameDate: m.gameDate,
 	createdAtMs: m.createdAtMs,
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Conversation storage
 
 export const listConversations = async () => {
 	const db = await getRpgDb();
@@ -98,10 +166,13 @@ export const getConversationMessages = async (conversationId: number) => {
 	return messages;
 };
 
-export const getConversationDisplay = async (conversationId: number) => {
-	const messages = await getConversationMessages(conversationId);
-	return messages.filter((m) => m.kind === "chat").map(toDisplay);
-};
+const getChatMessages = async (conversationId: number) =>
+	(await getConversationMessages(conversationId)).filter(
+		(m) => m.kind === "chat",
+	);
+
+export const getConversationDisplay = async (conversationId: number) =>
+	(await getChatMessages(conversationId)).map(toDisplay);
 
 export const createConversation = async (characterId: string) => {
 	const db = await getRpgDb();
@@ -120,193 +191,506 @@ export const createConversation = async (characterId: string) => {
 	return { ...conversation, id };
 };
 
-export const sendMessageToCharacter = async ({
+// ---------------------------------------------------------------------------------------------------------------
+// One model call, with usage recording and streaming into the request state
+
+const callModel = async ({
+	active,
 	conversationId,
-	text,
+	task,
+	messages,
+	maxTokens,
+	schema,
+	streamDialogue,
 }: {
-	conversationId?: number;
-	text: string;
-}) => {
-	const trimmed = text.trim();
-	if (trimmed === "") {
-		throw new Error("Message is empty");
+	active: ActiveRequest;
+	conversationId: number;
+	task: AiTask;
+	messages: AiMessage[];
+	maxTokens?: number;
+	schema?: Record<string, unknown>;
+	streamDialogue: boolean;
+}): Promise<GenerateResult> => {
+	const promptTokens = messages.reduce(
+		(sum, m) => sum + estimateTokens(m.content) + 4,
+		0,
+	);
+	const result = await generate({
+		task,
+		messages,
+		schema,
+		maxTokens,
+		signal: active.controller.signal,
+		onQueued: (queued) => {
+			if (queued) {
+				active.state = { ...active.state, phase: "queued" };
+			} else if (active.state.phase === "queued") {
+				active.state = { ...active.state, phase: "preparing" };
+			}
+		},
+		onDelta: streamDialogue
+			? (fullText) => {
+					const dialogue = extractPartialDialogue(fullText);
+					if (dialogue !== "") {
+						active.state = { phase: "writing", text: dialogue };
+					}
+				}
+			: undefined,
+	});
+
+	const db = await getRpgDb();
+	await db.add("usage", {
+		conversationId,
+		task,
+		provider: result.provider,
+		model: result.model,
+		inputTokens: result.inputTokens ?? promptTokens,
+		outputTokens: result.outputTokens ?? estimateTokens(result.text),
+		estimated: result.inputTokens === undefined,
+		ms: result.ms,
+		createdAtMs: Date.now(),
+	});
+	return result;
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// The turn itself
+
+type TurnResult = {
+	reply: RpgStructuredReply;
+	result: GenerateResult;
+	attempts: number;
+	lookups: { type: string; subject: string }[];
+	promptTokens: number;
+};
+
+const runModelTurn = async ({
+	active,
+	character,
+	conversation,
+	priorMessages,
+	userText,
+}: {
+	active: ActiveRequest;
+	character: RpgCharacter;
+	conversation: RpgConversation;
+	priorMessages: RpgMessage[];
+	userText: string;
+}): Promise<TurnResult> => {
+	const settings = await getAiSettingsSummary();
+	const system = await buildSystemPrompt(character);
+	const contextLine = await getContextLine();
+	const budget = planBudget({
+		contextWindow: settings.contextWindow,
+		maxResponseTokens: settings.maxResponseTokens,
+		systemTokens: estimateTokens(system),
+		userTokens: estimateTokens(userText) + estimateTokens(contextLine) + 10,
+	});
+
+	const facts = await gatherFacts(userText, budget.facts);
+	const memories = await retrieveMemories(
+		character.id,
+		userText,
+		budget.memories,
+	);
+	const summary = conversation.summary
+		? trimToTokens(conversation.summary, budget.summary)
+		: "";
+
+	// Unused budget from facts, memories and summary goes to history
+	const historyBudget =
+		budget.history +
+		(budget.facts - estimateTokens(facts)) +
+		(budget.memories - estimateTokens(memories.text)) +
+		(budget.summary - estimateTokens(summary));
+	const unsummarized = priorMessages.filter(
+		(m) =>
+			conversation.summarizedThroughMessageId === undefined ||
+			m.id! > conversation.summarizedThroughMessageId,
+	);
+	const recent = fitRecentMessages(
+		unsummarized.map((m) => ({
+			m,
+			text: m.role === "assistant" ? assistantHistoryText(m) : m.text,
+		})),
+		Math.max(0, historyBudget),
+	);
+
+	const systemContent = summary
+		? `${system}\nEARLIER IN THIS CONVERSATION (summary):\n${summary}`
+		: system;
+	const finalUser = [
+		facts ? `GAME FACTS:\n${facts}` : "",
+		memories.text ? `WHAT YOU REMEMBER:\n${memories.text}` : "",
+		`${contextLine} GM: ${userText}`,
+	]
+		.filter(Boolean)
+		.join("\n\n");
+
+	// Facts go in the last message, after the history, so the start of the prompt stays the same between messages.
+	// Local servers reuse their cache for an unchanged prefix, which makes replies start faster.
+	const messages: AiMessage[] = [
+		{ role: "system", content: systemContent },
+		...recent.messages.map(({ m, text }) => ({
+			role: m.role,
+			content: text,
+		})),
+		{ role: "user", content: finalUser },
+	];
+	const promptTokens = messages.reduce(
+		(sum, m) => sum + estimateTokens(m.content) + 4,
+		0,
+	);
+
+	let lookupsUsed: { type: string; subject: string }[] = [];
+	let attempts = 0;
+	let retriesLeft = settings.maxRetries;
+
+	while (true) {
+		attempts += 1;
+		const allowLookup = lookupsUsed.length === 0;
+		const result = await callModel({
+			active,
+			conversationId: conversation.id!,
+			task: "dialogue",
+			messages,
+			schema: RESPONSE_SCHEMA as unknown as Record<string, unknown>,
+			streamDialogue: true,
+		});
+
+		let parsed;
+		try {
+			parsed = parseResponse(result.text, { allowLookup });
+		} catch (error) {
+			if (!(error instanceof ProtocolError) || retriesLeft <= 0) {
+				throw new RpgAiError(
+					"The AI's reply couldn't be understood, even after retrying. Try again, or try a larger model in AI Settings.",
+					"invalid_output",
+				);
+			}
+			retriesLeft -= 1;
+			active.state = { phase: "retrying", text: "" };
+			messages.push(
+				{ role: "assistant", content: trimToTokens(result.text, 150) },
+				{
+					role: "user",
+					content: `That response was invalid: ${error.message} Respond again with only the JSON object.`,
+				},
+			);
+			continue;
+		}
+
+		if (parsed.mode === "lookup") {
+			active.state = { phase: "lookingUp", text: "" };
+			lookupsUsed = parsed.lookups;
+			// The lookup answer must fit in what's left of the window
+			const used = messages.reduce(
+				(sum, m) => sum + estimateTokens(m.content) + 4,
+				0,
+			);
+			const room = Math.max(
+				150,
+				settings.contextWindow - settings.maxResponseTokens - used - 150,
+			);
+			const answer = await answerLookups(parsed.lookups, room);
+			messages.push(
+				{
+					role: "assistant",
+					content: JSON.stringify({ mode: "lookup", lookups: parsed.lookups }),
+				},
+				{
+					role: "user",
+					content: `LOOKUP RESULTS:\n${answer || "Nothing found."}\nNow answer the GM with "mode":"reply". No more lookups.`,
+				},
+			);
+			continue;
+		}
+
+		return {
+			reply: parsed.reply,
+			result,
+			attempts,
+			lookups: lookupsUsed,
+			promptTokens,
+		};
 	}
-	if (trimmed.length > 4000) {
-		throw new Error("Message is too long (4,000 characters max)");
+};
+
+// After a reply, fold older messages into the running summary if the history no longer fits comfortably
+const maybeSummarize = async (conversationId: number) => {
+	const db = await getRpgDb();
+	const conversation = await db.get("conversations", conversationId);
+	if (!conversation) {
+		return;
+	}
+	const settings = await getAiSettingsSummary();
+	const chat = await getChatMessages(conversationId);
+	const unsummarized = chat.filter(
+		(m) =>
+			conversation.summarizedThroughMessageId === undefined ||
+			m.id! > conversation.summarizedThroughMessageId,
+	);
+	const historyTokens = unsummarized.reduce(
+		(sum, m) => sum + estimateTokens(m.text) + 4,
+		0,
+	);
+	// Roughly a third of the window for raw history before summarizing
+	const threshold = Math.round(settings.contextWindow * 0.33);
+	if (historyTokens <= threshold || unsummarized.length < 6) {
+		return;
 	}
 
+	// Summarize all but the last 4 messages
+	const toFold = unsummarized.slice(0, -4);
+	const transcript = trimToTokens(
+		toFold
+			.map((m) => `${m.role === "user" ? "GM" : "You"}: ${m.text}`)
+			.join("\n"),
+		Math.round(settings.contextWindow * 0.5),
+	);
+	const summaryRequestId = `summary-${conversationId}-${Date.now()}`;
+	const active = startRequest(summaryRequestId);
+	try {
+		const result = await callModel({
+			active,
+			conversationId,
+			task: "summary",
+			maxTokens: 250,
+			streamDialogue: false,
+			messages: [
+				{
+					role: "system",
+					content:
+						"You keep concise notes of a basketball front office conversation. Write plain text, at most 120 words. Keep decisions, opinions, names, numbers and promises. No JSON.",
+				},
+				{
+					role: "user",
+					content: `${conversation.summary ? `Notes so far:\n${conversation.summary}\n\n` : ""}New conversation to add:\n${transcript}\n\nWrite the updated notes.`,
+				},
+			],
+		});
+		const text = result.text
+			.replace(/<think>[\S\s]*?<\/think>/gi, "")
+			.trim()
+			.slice(0, 1500);
+		if (text !== "") {
+			const latest = await db.get("conversations", conversationId);
+			if (latest) {
+				await db.put("conversations", {
+					...latest,
+					summary: text,
+					summarizedThroughMessageId: toFold.at(-1)!.id,
+				});
+			}
+		}
+	} finally {
+		requests.delete(summaryRequestId);
+	}
+};
+
+const runTurn = async ({
+	requestId,
+	conversationId,
+	text,
+	regenerate,
+}: {
+	requestId: string;
+	conversationId?: number;
+	text?: string;
+	regenerate: boolean;
+}) => {
+	const active = startRequest(requestId);
 	const character = await getOrCreateAssistantGm();
 	const db = await getRpgDb();
 
-	let conversation;
+	let conversation: RpgConversation | undefined;
+	let createdConversation = false;
 	if (conversationId !== undefined) {
+		await pendingSummaries.get(conversationId);
 		conversation = await db.get("conversations", conversationId);
 		if (!conversation) {
+			finishRequest(requestId, "error", "Conversation not found");
 			throw new Error("Conversation not found");
 		}
 	} else {
 		conversation = await createConversation(character.id);
+		createdConversation = true;
 	}
 	const cid = conversation.id!;
-
-	const history = await getConversationMessages(cid);
-	const apiMessages: RpgApiMessage[] = history.map((m) => ({
-		role: m.role,
-		content: m.apiContent as RpgContentBlock[],
-	}));
-
 	const gameDate = await getGameDate();
 	const addedIds: number[] = [];
-	const addMessage = async (message: Omit<RpgMessage, "conversationId">) => {
-		const id = await db.add("messages", {
-			...message,
-			conversationId: cid,
-		});
-		addedIds.push(id);
-		return id;
-	};
-
-	const userContent: RpgTextBlock[] = [
-		{ type: "text", text: `${await getContextLine()}\n\n${trimmed}` },
-	];
-	apiMessages.push({ role: "user", content: userContent });
-	await addMessage({
-		role: "user",
-		kind: "chat",
-		text: trimmed,
-		apiContent: userContent,
-		gameDate,
-		createdAtMs: Date.now(),
-	});
-
-	const system = [await buildSystemPrompt(character)];
-	const toolCalls: RpgToolCallSummary[] = [];
 
 	try {
-		for (let round = 0; ; round++) {
-			if (round > MAX_TOOL_ROUNDS) {
-				throw new RpgBridgeError(
-					"The AI looked up too much information without answering. Try a more specific question.",
-				);
+		let chat = await getChatMessages(cid);
+		let userText: string;
+
+		if (regenerate) {
+			// Drop the last reply (and the memories it created), then answer the same player message again
+			const last = chat.at(-1);
+			const lastUser = last?.role === "assistant" ? chat.at(-2) : last;
+			if (!lastUser || lastUser.role !== "user") {
+				throw new Error("There is no message to regenerate a reply for.");
 			}
-
-			const response = await bridgeChat({
-				system,
-				messages: apiMessages,
-				tools: gameStateTools,
-				outputSchema: REPLY_SCHEMA as unknown as Record<string, unknown>,
-			});
-
-			await db.add("usage", {
-				conversationId: cid,
-				model: response.model,
-				...response.usage,
-				createdAtMs: Date.now(),
-			});
-
-			if (response.stopReason === "refusal") {
-				throw new RpgBridgeError("The AI declined to respond to that message.");
+			if (last?.role === "assistant") {
+				await deleteMemoriesFromMessage(last.id!);
+				await db.delete("messages", last.id!);
 			}
-			if (response.stopReason === "max_tokens") {
-				throw new RpgBridgeError(
-					"The AI's reply was cut off for length. Try again or ask a narrower question.",
-				);
+			userText = lastUser.text;
+			chat = chat.filter((m) => m.id! < lastUser.id!);
+		} else {
+			userText = (text ?? "").trim();
+			if (userText === "") {
+				throw new Error("Message is empty");
 			}
-
-			apiMessages.push({ role: "assistant", content: response.content });
-
-			if (response.stopReason === "tool_use") {
-				const toolUses = response.content.filter(
-					(block): block is RpgToolUseBlock => block.type === "tool_use",
-				);
-				const results: RpgToolResultBlock[] = [];
-				for (const toolUse of toolUses) {
-					const { ok, result } = await runGameStateTool(
-						toolUse.name,
-						toolUse.input,
-					);
-					toolCalls.push({ name: toolUse.name, input: toolUse.input, ok });
-					results.push({
-						type: "tool_result",
-						tool_use_id: toolUse.id,
-						content: JSON.stringify(result),
-						is_error: !ok,
-					});
-				}
-				await addMessage({
-					role: "assistant",
-					kind: "toolExchange",
-					text: "",
-					apiContent: response.content,
-					gameDate,
-					createdAtMs: Date.now(),
-				});
-				apiMessages.push({ role: "user", content: results });
-				await addMessage({
+			if (userText.length > 4000) {
+				throw new Error("Message is too long (4,000 characters max)");
+			}
+			addedIds.push(
+				await db.add("messages", {
+					conversationId: cid,
 					role: "user",
-					kind: "toolExchange",
-					text: "",
-					apiContent: results,
+					kind: "chat",
+					text: userText,
 					gameDate,
 					createdAtMs: Date.now(),
-				});
-				continue;
-			}
-
-			const structured = parseStructuredReply(response.content);
-			const id = await addMessage({
-				role: "assistant",
-				kind: "chat",
-				text: structured.dialogue,
-				apiContent: response.content,
-				structured,
-				toolCalls,
-				gameDate,
-				createdAtMs: Date.now(),
-			});
-
-			await db.put("conversations", {
-				...conversation,
-				updatedAt: gameDate,
-				updatedAtMs: Date.now(),
-			});
-
-			const saved = await db.get("messages", id);
-			return {
-				conversationId: cid,
-				reply: toDisplay(saved!),
-			};
+				}),
+			);
 		}
+
+		const turn = await runModelTurn({
+			active,
+			character,
+			conversation,
+			priorMessages: chat,
+			userText,
+		});
+
+		const id = await db.add("messages", {
+			conversationId: cid,
+			role: "assistant",
+			kind: "chat",
+			text: turn.reply.dialogue,
+			structured: turn.reply,
+			toolCalls: turn.lookups.map((l) => ({
+				name: `lookup_${l.type}`,
+				input: { subject: l.subject },
+				ok: true,
+			})),
+			meta: {
+				provider: turn.result.provider,
+				model: turn.result.model,
+				ms: turn.result.ms,
+				promptTokens: turn.result.inputTokens ?? turn.promptTokens,
+				attempts: turn.attempts,
+			},
+			gameDate,
+			createdAtMs: Date.now(),
+		});
+		addedIds.push(id);
+
+		await saveMemoriesFromReply({
+			characterId: character.id,
+			reply: turn.reply,
+			gameDate,
+			conversationId: cid,
+			sourceMessageId: id,
+		});
+
+		await db.put("conversations", {
+			...(await db.get("conversations", cid))!,
+			updatedAt: gameDate,
+			updatedAtMs: Date.now(),
+		});
+
+		const saved = await db.get("messages", id);
+		active.state = { phase: "done", text: turn.reply.dialogue };
+		finishRequest(requestId, "done");
+
+		const summaryPromise = maybeSummarize(cid)
+			.catch((error) => {
+				console.warn("Franchise RPG: conversation summary failed", error);
+			})
+			.finally(() => {
+				pendingSummaries.delete(cid);
+			});
+		pendingSummaries.set(cid, summaryPromise);
+
+		return { conversationId: cid, reply: toDisplay(saved!) };
 	} catch (error) {
-		// Roll back this turn so the stored history stays a valid, complete conversation
+		// Roll back this turn so the stored history stays complete and valid
 		for (const id of addedIds) {
+			await deleteMemoriesFromMessage(id);
 			await db.delete("messages", id);
 		}
-		if (history.length === 0 && conversationId === undefined) {
+		if (createdConversation) {
 			await db.delete("conversations", cid);
+		}
+		const cancelled = active.controller.signal.aborted;
+		finishRequest(
+			requestId,
+			cancelled ? "cancelled" : "error",
+			error instanceof Error ? error.message : String(error),
+		);
+		if (cancelled) {
+			throw new RpgAiError("Cancelled.", "cancelled");
 		}
 		throw error;
 	}
 };
+
+export const sendMessageToCharacter = ({
+	conversationId,
+	text,
+	requestId,
+}: {
+	conversationId?: number;
+	text: string;
+	requestId?: string;
+}) =>
+	runTurn({
+		requestId: requestId ?? `req-${Date.now()}`,
+		conversationId,
+		text,
+		regenerate: false,
+	});
+
+export const regenerateLastReply = ({
+	conversationId,
+	requestId,
+}: {
+	conversationId: number;
+	requestId?: string;
+}) =>
+	runTurn({
+		requestId: requestId ?? `req-${Date.now()}`,
+		conversationId,
+		regenerate: true,
+	});
 
 export const getUsageSummary = async () => {
 	const db = await getRpgDb();
 	const records = await db.getAll("usage");
 	let inputTokens = 0;
 	let outputTokens = 0;
-	let cacheReadInputTokens = 0;
-	let cacheCreationInputTokens = 0;
+	let totalMs = 0;
+	let timed = 0;
+	let estimated = false;
 	for (const r of records) {
 		inputTokens += r.inputTokens;
 		outputTokens += r.outputTokens;
-		cacheReadInputTokens += r.cacheReadInputTokens;
-		cacheCreationInputTokens += r.cacheCreationInputTokens;
+		if (r.ms !== undefined) {
+			totalMs += r.ms;
+			timed += 1;
+		}
+		if (r.estimated) {
+			estimated = true;
+		}
 	}
 	return {
 		requests: records.length,
 		inputTokens,
 		outputTokens,
-		cacheReadInputTokens,
-		cacheCreationInputTokens,
+		avgMs: timed > 0 ? Math.round(totalMs / timed) : 0,
+		estimated,
 	};
 };

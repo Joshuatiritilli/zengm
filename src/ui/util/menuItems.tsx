@@ -909,6 +909,16 @@ export const menuItems: (MenuItemLink | MenuItemHeader)[] = [
 				path: "/settings/keyboard",
 				text: "Keyboard Shortcuts",
 			},
+			// Franchise RPG
+			{
+				type: "link",
+				active: (pageID) => pageID === "aiSettings",
+				league: true,
+				nonLeague: true,
+				commandPalette: true,
+				path: "/settings/ai",
+				text: "AI Settings",
+			},
 			{
 				type: "link",
 				active: (pageID) => pageID === "settings",

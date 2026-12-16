@@ -39,6 +39,8 @@ export default defineConfig(
 		"build/",
 		"public/upgrade-50/",
 		"tools/playoff-seed-odds-winning.js",
+		// Franchise RPG: dev-only test harness scripts
+		"tools/rpg-test/",
 	]),
 	{ files: ["**/*.{js,jsx,ts,tsx}"] },
 	...nkzw,

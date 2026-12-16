@@ -12,6 +12,8 @@ export const routeInfos = {
 	"/settings": "globalSettings",
 	"/settings/default": "defaultNewLeagueSettings",
 	"/settings/keyboard": "keyboardShortcuts",
+	// Franchise RPG
+	"/settings/ai": "aiSettings",
 	"/dropbox": "dropbox",
 	"/exhibition": "exhibition",
 	"/exhibition/game": "exhibitionGame",

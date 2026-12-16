@@ -33,20 +33,24 @@ Important facts for the RPG:
   and minimum payroll tax, coaching, health, facilities, scouting), budget levels, cash. Amounts are thousands of
   dollars.
 
-## 2. What the RPG adds (Phase 1)
+## 2. What the RPG adds
 
 ```
-Browser (UI thread)                  Browser (game worker)                      Local dev server (Node)
--------------------                  ---------------------                      -----------------------
-Executive Office screen   toWorker   api/rpg.ts                                 tools/lib/rpgBridge.ts
- - briefing dashboard   ---------->   core/rpg/conversation.ts   fetch /api/rpg  - reads key from .env.rpg
- - Assistant GM chat                   - builds prompt             ----------->  - calls the AI provider
-                                       - tool loop                <-----------   - returns model output
-                                     core/rpg/gameStateApi.ts (read-only tools over ZenGM state)
-                                     core/rpg/structuredReply.ts (validates model output)
+Browser (UI thread)                  Browser (game worker)                         Local dev server (Node)
+-------------------                  ---------------------                         -----------------------
+Executive Office screen   toWorker   api/rpg.ts                                    tools/lib/rpg/bridge.ts
+ - briefing dashboard   ---------->   core/rpg/conversation.ts      fetch /api/rpg  - settings (.rpg-ai-settings.json)
+ - Assistant GM chat                   - facts.ts (game facts)      ------------->  - request queue, stats
+ - streaming / cancel /                - memory.ts (memories)       <- NDJSON ---   - paid-provider guard
+   regenerate (polls getStream)        - ai/context.ts (budgets)                    - providers/ollama.ts (default)
+AI Settings screen  ---- fetch ---->   - ai/protocol.ts (JSON)                      - providers/openaiCompatible.ts
+                                       - ai/aiClient.ts                             - providers/anthropic.ts
+                                     core/rpg/gameStateApi.ts (read-only queries over ZenGM state)
                                      core/rpg/characters.ts (persistent characters)
                                      core/rpg/db.ts (IndexedDB "rpg-league{lid}")
 ```
+
+See AI_PROVIDER.md for the AI pipeline in detail.
 
 ### Engine map (spec section 3) and where each will live
 
@@ -55,9 +59,9 @@ Executive Office screen   toWorker   api/rpg.ts                                 
 | Basketball Simulation | ZenGM `core/GameSim.basketball`, `core/game`                                        | Reused as is                                                                  |
 | League Management     | ZenGM `core/trade`, `contractNegotiation`, `draft`, `freeAgents`, `season`, `phase` | Reused; RPG wraps it with validated actions (Phase 3+)                        |
 | Character             | `core/rpg/characters.ts`                                                            | Phase 1: Assistant GM only                                                    |
-| Memory                | `core/rpg/` (planned `memory.ts`)                                                   | Phase 1 stores full history and model-identified notes; retrieval in Phase 2  |
+| Memory                | `core/rpg/memory.ts`, conversation summaries in `conversation.ts`                   | Notes and promises stored per character, retrieved by relevance and budget    |
 | Narrative             | `core/rpg/` (planned `events/`)                                                     | Phase 4                                                                       |
-| Decision              | `core/rpg/structuredReply.ts`, planned `actions.ts`                                 | Phase 1 validates structured replies; consequential actions from Phase 3      |
+| Decision              | `core/rpg/ai/protocol.ts`, planned `actions.ts`                                     | Replies validated; consequential actions from Phase 3                         |
 | Coaching              | ZenGM GameSim extension                                                             | Phase 10 (highest technical risk)                                             |
 | Commercial            | `core/rpg/commercial/`                                                              | Phase 6-7                                                                     |
 | Corporate             | `core/rpg/corporate/`                                                               | Phase 8                                                                       |
@@ -72,28 +76,29 @@ Executive Office screen   toWorker   api/rpg.ts                                 
    Rationale: no change to ZenGM's schema version (upstream adds a new version every few months; colliding versions
    would corrupt saves), independent versioned migrations, and RPG data can't break ZenGM. Cost: league export/import
    and "clone league" don't include RPG data yet (planned, see roadmap). League deletion does delete it.
-2. **AI bridge inside the local dev server.** The browser cannot hold an API key safely. The dev server already runs
-   on the player's computer, so it hosts `/api/rpg/v1/*`, reads the key from `.env.rpg`, accepts only loopback
-   connections, and requires a custom header so other websites can't use it.
-3. **Agent loop in the worker, not the bridge.** Tools need ZenGM state, which only the worker has. The bridge stays a
-   thin, provider-specific pass-through.
-4. **Canonical message format** mirrors the Anthropic Messages API content-block format (`RpgApiMessage` in
-   `src/common/rpgTypes.ts`). Unknown blocks (like reasoning blocks) are kept opaque and sent back unchanged. Other
-   providers would translate in the bridge.
-5. **Structured final replies** (dialogue, tone, proposed actions, commitments, memory notes) are requested with a JSON
-   schema and validated again in the worker. They are proposals; Phase 1 never changes game state from them.
-6. **Append-only conversation history.** Required for the model's reasoning blocks to stay valid across turns and keeps
-   the prompt cache effective. The game-date context is added to each player message, not the system prompt.
+2. **AI bridge inside the local dev server.** The browser cannot hold API keys safely and can't always reach local model
+   servers (CORS). The dev server runs on the player's computer, hosts `/api/rpg/v1/*`, keeps settings and keys in a
+   gitignored file, accepts only loopback connections, and requires a custom header so other websites can't use it.
+3. **Local-first, provider-neutral.** Default is free local Ollama (qwen3:8b). Every provider sits behind one adapter
+   interface; no gameplay code depends on provider features. Paid providers need explicit authorization and are never
+   a fallback. (Changed 2026-12-16 at Josh's request: originally Anthropic-only.)
+4. **JSON protocol instead of native tool calling.** Small models call tools unreliably. The game gathers likely facts
+   before the call; the model can ask for one validated lookup round. Output is schema-constrained where the provider
+   supports it and validated in the worker either way.
+5. **Structured replies are proposals.** Dialogue, tone, proposed actions, commitments, memory notes. Nothing changes
+   ZenGM state from them. Future negotiations: the engine decides, the model voices the decision.
+6. **Budgeted, rebuilt prompts.** Each turn's prompt is rebuilt from the system prompt, a running summary, recent
+   messages that fit, then game facts and memories in the final message. Prompt size stays flat over decades of play.
+   (This replaced the Phase 1 append-only history, which only mattered for Anthropic reasoning blocks.)
 7. **Characters see the user's view of the world**: fuzzed ratings, public news. Hidden personality numbers never go to
    the UI.
 
-## 4. Known limitations (Phase 1)
+## 4. Known limitations
 
 - AI requires running via `node --run dev` (or `node --run preview` after a build). Opening a deployed static build
   has no bridge.
 - League export/import and cloning ignore RPG data.
-- Very long single conversations send their whole history; start a new conversation from the dropdown. Summaries and
-  memory retrieval come in Phase 2.
-- Only the Anthropic provider is implemented. The interface (`RpgProvider` in `rpgBridge.ts`) is ready for others.
+- The AI cannot take actions yet (by design until Phase 3).
 - Multi-tab: two tabs on the same league share the RPG database; concurrent sends in two tabs could interleave.
-- The AI cannot take actions yet (by design for Phase 1).
+- Speed on real hardware is not measured yet (no model can be downloaded in the build container). Expect roughly
+  20-40 tokens/second for qwen3:8b on an 8 GB laptop GPU, so a typical reply takes 3-10 seconds.

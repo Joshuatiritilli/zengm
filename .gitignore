@@ -15,3 +15,4 @@
 
 # Franchise RPG: local AI credentials, never commit
 /.env.rpg
+/.rpg-ai-settings.json

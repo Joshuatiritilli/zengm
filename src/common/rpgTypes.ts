@@ -51,6 +51,9 @@ export type RpgConversation = {
 	updatedAt: RpgGameDate;
 	createdAtMs: number;
 	updatedAtMs: number;
+	// Running summary of older messages, so long conversations don't need their whole history in the prompt
+	summary?: string;
+	summarizedThroughMessageId?: number;
 };
 
 export type RpgChannel = "office" | "text" | "email" | "phone";
@@ -81,87 +84,109 @@ export type RpgToolCallSummary = {
 	ok: boolean;
 };
 
-// One entry in a conversation. "apiContent" holds the exact content blocks sent to or received from the model (needed
-// to continue the conversation), while "text" is what the UI displays.
+// One entry in a conversation. "text" is what was said. "apiContent" only exists on messages saved by the first
+// (Anthropic-only) version and is no longer sent to models; "toolExchange" messages from that version are skipped.
 export type RpgMessage = {
 	id?: number;
 	conversationId: number;
 	role: "user" | "assistant";
 	kind: "chat" | "toolExchange";
 	text: string;
-	apiContent: unknown;
+	apiContent?: unknown;
 	structured?: RpgStructuredReply;
 	toolCalls?: RpgToolCallSummary[];
 	gameDate: RpgGameDate;
 	createdAtMs: number;
+	// How the reply was produced, for the AI settings page and debugging
+	meta?: {
+		provider?: string;
+		model?: string;
+		ms?: number;
+		promptTokens?: number;
+		attempts?: number;
+	};
+};
+
+// Long-term character memory, stored in the game database (not in the model). Each memory belongs to exactly one
+// character, which is how characters are kept from knowing each other's private conversations.
+export type RpgMemory = {
+	id?: number;
+	characterId: string;
+	kind: "note" | "commitment";
+	text: string;
+	madeBy?: "player" | "character";
+	dueBy?: string;
+	status: "open" | "kept" | "broken" | "none";
+	significance: number;
+	gameDate: RpgGameDate;
+	createdAtMs: number;
+	conversationId?: number;
+	sourceMessageId?: number;
 };
 
 export type RpgUsageRecord = {
 	id?: number;
 	conversationId: number;
+	task?: string;
+	provider?: string;
 	model: string;
 	inputTokens: number;
 	outputTokens: number;
-	cacheReadInputTokens: number;
-	cacheCreationInputTokens: number;
+	// True if the provider didn't report token counts and these are estimates
+	estimated?: boolean;
+	ms?: number;
+	cacheReadInputTokens?: number;
+	cacheCreationInputTokens?: number;
 	createdAtMs: number;
 };
 
-export type RpgBridgeStatus =
-	| {
-			reachable: true;
-			configured: boolean;
-			provider: string;
-			model: string;
-			effort: string;
-	  }
-	| {
-			reachable: false;
-			error: string;
-	  };
+export type RpgAiStatus = {
+	reachable: boolean;
+	ready: boolean;
+	provider?: string;
+	providerLabel?: string;
+	model?: string;
+	paid?: boolean;
+	contextWindow?: number;
+	code?: string;
+	message: string;
+	queue?: { active: number; waiting: number };
+	stats?: {
+		requests: number;
+		failures: number;
+		avgMs: number;
+		lastMs: number;
+		inputTokens: number;
+		outputTokens: number;
+		lastInputTokens: number;
+		lastOutputTokens: number;
+		lastError: string;
+	};
+};
+
+export type RpgStreamState = {
+	phase:
+		| "waiting"
+		| "queued"
+		| "preparing"
+		| "lookingUp"
+		| "writing"
+		| "retrying"
+		| "summarizing"
+		| "done"
+		| "error"
+		| "cancelled";
+	text: string;
+	error?: string;
+};
 
 export type RpgChatDisplayMessage = {
 	id: number;
+	meta?: RpgMessage["meta"];
 	role: "user" | "assistant";
 	text: string;
 	structured?: RpgStructuredReply;
 	toolCalls?: RpgToolCallSummary[];
 	gameDate: RpgGameDate;
 	createdAtMs: number;
-};
-
-// Provider-neutral conversation format used between the worker and the local AI bridge. It mirrors the shape of the
-// Anthropic Messages API (the bridge passes it through unchanged for Anthropic; other providers would translate).
-// Blocks the game doesn't need to understand, like the model's reasoning blocks, are kept opaque and sent back as-is.
-export type RpgTextBlock = { type: "text"; text: string };
-export type RpgToolUseBlock = {
-	type: "tool_use";
-	id: string;
-	name: string;
-	input: unknown;
-};
-export type RpgToolResultBlock = {
-	type: "tool_result";
-	tool_use_id: string;
-	content: string;
-	is_error?: boolean;
-};
-export type RpgOpaqueBlock = { type: string; [key: string]: unknown };
-export type RpgContentBlock =
-	| RpgTextBlock
-	| RpgToolUseBlock
-	| RpgToolResultBlock
-	| RpgOpaqueBlock;
-export type RpgApiMessage = {
-	role: "user" | "assistant";
-	content: RpgContentBlock[];
-};
-export type RpgToolDefinition = {
-	name: string;
-	description: string;
-	input_schema: {
-		type: "object";
-		properties: Record<string, unknown>;
-		required: string[];
-	};
 };

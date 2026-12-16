@@ -7,12 +7,13 @@ import type { DBSchema, IDBPDatabase } from "@dumbmatter/idb";
 import type {
 	RpgCharacter,
 	RpgConversation,
+	RpgMemory,
 	RpgMessage,
 	RpgUsageRecord,
 } from "../../../common/rpgTypes.ts";
 import { g } from "../../util/index.ts";
 
-export const RPG_DATABASE_VERSION = 1;
+export const RPG_DATABASE_VERSION = 2;
 
 export interface RpgDB extends DBSchema {
 	meta: {
@@ -44,6 +45,13 @@ export interface RpgDB extends DBSchema {
 		key: number;
 		value: RpgUsageRecord;
 	};
+	memories: {
+		key: number;
+		value: RpgMemory;
+		indexes: {
+			characterId: string;
+		};
+	};
 }
 
 export const getRpgDbName = (lid: number) => `rpg-league${lid}`;
@@ -67,6 +75,14 @@ const migrations: ((db: IDBPDatabase<RpgDB>) => void)[] = [
 		});
 		messages.createIndex("conversationId", "conversationId");
 		db.createObjectStore("usage", { keyPath: "id", autoIncrement: true });
+	},
+	// 1 -> 2: long-term character memories (notes and commitments)
+	(db) => {
+		const memories = db.createObjectStore("memories", {
+			keyPath: "id",
+			autoIncrement: true,
+		});
+		memories.createIndex("characterId", "characterId");
 	},
 ];
 

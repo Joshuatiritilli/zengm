@@ -19,10 +19,18 @@ import player from "../player/index.ts";
 import season from "../season/index.ts";
 import team from "../team/index.ts";
 import { isTradeDeadline } from "../../../common/specialGames.ts";
-import type {
-	RpgGameDate,
-	RpgToolDefinition,
-} from "../../../common/rpgTypes.ts";
+import type { RpgGameDate } from "../../../common/rpgTypes.ts";
+
+// Description of a read-only lookup. The input_schema follows JSON Schema.
+export type RpgToolDefinition = {
+	name: string;
+	description: string;
+	input_schema: {
+		type: "object";
+		properties: Record<string, unknown>;
+		required: string[];
+	};
+};
 
 // Amounts in ZenGM are thousands of dollars
 export const money = (thousands: number | undefined) => {

@@ -1,13 +1,17 @@
 # Testing Strategy
 
-- Unit tests (Vitest, `*.test.ts` next to the code). Run RPG tests: `npx vitest --run src/worker/core/rpg`.
-  Current: structured reply validation (`structuredReply.test.ts`).
+- Unit tests (Vitest, `*.test.ts` next to the code). Run RPG tests:
+  `npx vitest --run --project basketball src/worker/core/rpg`. Current: JSON protocol parsing and validation
+  (`ai/protocol.test.ts`), context budgeting (`ai/context.test.ts`).
 - Type and lint checks: `node --run lint`.
-- End-to-end in a real browser (Playwright) with a stand-in AI server pointed to by `ANTHROPIC_BASE_URL`. The stand-in
-  returns tool calls and then a structured reply built from the tool results, which proves real game data flows through
-  the whole loop. Checked in Phase 1: new league, chat, tool calls, persistence after reload, second turn, regular
-  season dashboard, all 9 tools including error cases. (The script lives outside the repo for now; add it to the repo
-  when an RPG e2e folder is set up.)
-- Manual check with a real API key before each milestone is called done.
+- End-to-end in a real browser with a stand-in Ollama server (no model download needed):
+  1. `node tools/rpg-test/fakeOllama.mjs` (listens on 11434; `/__down` and `/__up` simulate Ollama stopping).
+  2. `node --run dev`
+  3. `node tools/rpg-test/e2e.cjs`
+     It checks 19 things: streamed text, model/time shown, commitments, memory saved and recalled in a new conversation,
+     invalid JSON recovered by retry, a lookup round including rejection of an invented player, cancel (nothing saved,
+     text restored), regenerate, summaries in a long conversation, Ollama down (clear message, rest of the game works,
+     reconnect), AI Settings connection test, paid provider blocked in the UI and at the bridge (HTTP 403).
+- Manual check with a real local model before each milestone is called done.
 - Planned: multi-season automated simulations for balance (Phases 6+, 10), save migration tests for each RPG schema
   version, long-career memory consistency tests (Phase 11).

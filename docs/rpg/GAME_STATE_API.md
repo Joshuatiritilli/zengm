@@ -1,7 +1,14 @@
 # Game-State API
 
-Implemented in `src/worker/core/rpg/gameStateApi.ts`. These are the tools the language model can call. All are
-read-only in Phase 1. Results are compact JSON with money as `$X.XM` strings. Ratings are fuzzed like the normal UI.
+Implemented in `src/worker/core/rpg/gameStateApi.ts`. Read-only queries over ZenGM state. Results are compact JSON
+with money as `$X.XM` strings. Ratings are fuzzed like the normal UI.
+
+How the model reaches them (since 2026-12-16, provider-neutral): the model does not call these directly.
+`facts.ts` runs them **before** each model call for the teams, players and topics the player's message mentions and
+renders compact text lines within the token budget ("GAME FACTS"). If the model needs more, it replies with
+`mode: "lookup"` and up to 3 lookups (`roster`, `player`, `standings`, `schedule`, `finances`, `picks`, `news`, each
+with a subject). Game code validates every subject against real teams and players and answers once per turn; unknown
+names get "No current player matches X. Do not invent one."
 
 | Tool                  | Input                             | Returns                                                                                                                                                                               |
 | --------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

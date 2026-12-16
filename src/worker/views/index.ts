@@ -9,6 +9,8 @@ export { default as allStarTeams } from "./allStarTeams.ts";
 export { default as allStarThree } from "./allStarThree.ts";
 export { default as autoExpand } from "./autoExpand.ts";
 export { default as autoRelocate } from "./autoRelocate.ts";
+// Franchise RPG
+export { default as aiSettings } from "./aiSettings.ts";
 export { default as awardRaces } from "./awardRaces.ts";
 export { default as awardSettings } from "./awardSettings.ts";
 export { default as awardsRecords } from "./awardsRecords.ts";

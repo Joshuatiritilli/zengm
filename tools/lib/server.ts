@@ -185,7 +185,7 @@ export const startServer = async ({
 		const { pathname } = new URL(req.url!, localUrl);
 
 		// Franchise RPG: local AI bridge, see docs/rpg/AI_PROVIDER.md
-		if (await handleRpgRequest(req, res, pathname)) {
+		if (await handleRpgRequest(req, res, new URL(req.url!, localUrl))) {
 			return;
 		}
 

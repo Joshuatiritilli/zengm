@@ -13,9 +13,10 @@ import { helpers } from "../../util/helpers.ts";
 import { toWorker } from "../../util/toWorker.ts";
 import type { View } from "../../../common/types.ts";
 import type {
-	RpgBridgeStatus,
+	RpgAiStatus,
 	RpgChatDisplayMessage,
 	RpgConversation,
+	RpgStreamState,
 } from "../../../common/rpgTypes.ts";
 
 type OfficeInfo = Awaited<ReturnType<typeof getOfficeInfo>>;
@@ -136,34 +137,63 @@ const Briefing = (props: View<"executiveOffice">) => {
 	);
 };
 
-const BridgeNotice = ({ status }: { status: RpgBridgeStatus | undefined }) => {
-	if (!status) {
+const AiNotice = ({
+	status,
+	onRecheck,
+	checking,
+}: {
+	status: RpgAiStatus | undefined;
+	onRecheck: () => void;
+	checking: boolean;
+}) => {
+	if (!status || status.ready) {
 		return null;
 	}
-	if (!status.reachable) {
-		return (
-			<div className="alert alert-warning">
-				<p className="mb-0">{status.error}</p>
-			</div>
-		);
-	}
-	if (!status.configured) {
-		return (
-			<div className="alert alert-warning">
-				<p className="fw-bold">AI conversations are not set up yet.</p>
-				<p className="mb-0">
-					In the project folder, copy <code>.env.rpg.example</code> to{" "}
-					<code>.env.rpg</code>, paste your Anthropic API key after{" "}
-					<code>ANTHROPIC_API_KEY=</code>, then refresh this page. The key stays
-					on your computer: only the local game server reads it.
+	return (
+		<div className="alert alert-warning">
+			<p className="fw-bold mb-1">
+				{status.reachable
+					? "AI conversations are paused"
+					: "The game's AI service isn't running"}
+			</p>
+			<p className="mb-2">{status.message}</p>
+			{status.code === "unreachable" && status.provider === "ollama" ? (
+				<p className="mb-2 small">
+					Ollama is free and runs on your computer. Install it from ollama.com,
+					open it, then run <code>ollama pull qwen3:8b</code> once in a
+					terminal.
 				</p>
+			) : null}
+			<p className="mb-0 small">
+				Everything else in the game keeps working. Your conversations are saved
+				and pick up where they left off.
+			</p>
+			<div className="mt-2 d-flex gap-2">
+				<button
+					className="btn btn-sm btn-warning"
+					onClick={onRecheck}
+					disabled={checking}
+				>
+					{checking ? "Checking..." : "Check again"}
+				</button>
+				<a className="btn btn-sm btn-secondary" href="/settings/ai">
+					AI Settings
+				</a>
 			</div>
-		);
-	}
-	return null;
+		</div>
+	);
 };
 
-const Message = ({ message }: { message: RpgChatDisplayMessage }) => {
+const formatMs = (ms: number) =>
+	ms >= 10_000 ? `${Math.round(ms / 1000)}s` : `${(ms / 1000).toFixed(1)}s`;
+
+const Message = ({
+	message,
+	onRegenerate,
+}: {
+	message: RpgChatDisplayMessage;
+	onRegenerate?: () => void;
+}) => {
 	const isUser = message.role === "user";
 	const s = message.structured;
 	return (
@@ -195,13 +225,32 @@ const Message = ({ message }: { message: RpgChatDisplayMessage }) => {
 						))}
 					</div>
 				) : null}
-				{!isUser && message.toolCalls && message.toolCalls.length > 0 ? (
-					<div
-						className="small text-body-secondary mt-1"
-						title={message.toolCalls.map((t) => t.name).join(", ")}
-					>
-						Checked {message.toolCalls.length} report
-						{message.toolCalls.length === 1 ? "" : "s"}
+				{!isUser ? (
+					<div className="small text-body-secondary mt-1 d-flex gap-2 flex-wrap">
+						{message.toolCalls && message.toolCalls.length > 0 ? (
+							<span
+								title={message.toolCalls
+									.map((t) => `${t.name}: ${(t.input as any)?.subject ?? ""}`)
+									.join(", ")}
+							>
+								Checked {message.toolCalls.length} report
+								{message.toolCalls.length === 1 ? "" : "s"}
+							</span>
+						) : null}
+						{message.meta?.model ? (
+							<span title={message.meta.provider}>
+								{message.meta.model}
+								{message.meta.ms ? `, ${formatMs(message.meta.ms)}` : ""}
+							</span>
+						) : null}
+						{onRegenerate ? (
+							<button
+								className="btn btn-link btn-sm p-0 align-baseline"
+								onClick={onRegenerate}
+							>
+								Regenerate
+							</button>
+						) : null}
 					</div>
 				) : null}
 			</div>
@@ -209,15 +258,34 @@ const Message = ({ message }: { message: RpgChatDisplayMessage }) => {
 	);
 };
 
+const PHASE_TEXT: Record<RpgStreamState["phase"], string> = {
+	waiting: "is thinking...",
+	queued: "is waiting for the AI (another request is running)...",
+	preparing: "is thinking...",
+	lookingUp: "is checking the reports...",
+	writing: "is talking...",
+	retrying: "is collecting their thoughts...",
+	summarizing: "is thinking...",
+	done: "",
+	error: "",
+	cancelled: "",
+};
+
+let requestCounter = 0;
+const newRequestId = () => `ui-${Date.now()}-${requestCounter++}`;
+
 const Chat = () => {
-	const [status, setStatus] = useState<RpgBridgeStatus | undefined>();
+	const [status, setStatus] = useState<RpgAiStatus | undefined>();
+	const [checking, setChecking] = useState(false);
 	const [office, setOffice] = useState<OfficeInfo | undefined>();
 	const [conversationId, setConversationId] = useState<number | undefined>();
 	const [messages, setMessages] = useState<RpgChatDisplayMessage[]>([]);
 	const [draft, setDraft] = useState("");
-	const [sending, setSending] = useState(false);
+	const [requestId, setRequestId] = useState<string | undefined>();
+	const [stream, setStream] = useState<RpgStreamState | undefined>();
 	const [error, setError] = useState<string | undefined>();
 	const bottomRef = useRef<HTMLDivElement>(null);
+	const sending = requestId !== undefined;
 
 	const refreshOffice = useCallback(async () => {
 		const info = await getOfficeInfo();
@@ -225,9 +293,18 @@ const Chat = () => {
 		return info;
 	}, []);
 
+	const recheck = useCallback(async () => {
+		setChecking(true);
+		try {
+			setStatus(await toWorker("rpg", "getStatus", undefined));
+		} finally {
+			setChecking(false);
+		}
+	}, []);
+
 	useEffect(() => {
 		(async () => {
-			setStatus(await toWorker("rpg", "getStatus", undefined));
+			await recheck();
 			const info = await refreshOffice();
 			const latest = info.conversations[0];
 			if (latest) {
@@ -235,11 +312,33 @@ const Chat = () => {
 				setMessages(await toWorker("rpg", "getConversation", latest.id!));
 			}
 		})();
-	}, [refreshOffice]);
+	}, [recheck, refreshOffice]);
+
+	// While a reply is being written, poll the worker for the streamed text
+	useEffect(() => {
+		if (requestId === undefined) {
+			setStream(undefined);
+			return;
+		}
+		let stopped = false;
+		const poll = async () => {
+			while (!stopped) {
+				const state = await toWorker("rpg", "getStream", requestId);
+				if (!stopped) {
+					setStream(state);
+				}
+				await new Promise((resolve) => setTimeout(resolve, 150));
+			}
+		};
+		poll();
+		return () => {
+			stopped = true;
+		};
+	}, [requestId]);
 
 	useEffect(() => {
 		bottomRef.current?.scrollIntoView({ block: "nearest" });
-	}, [messages, sending]);
+	}, [messages, sending, stream?.text]);
 
 	const openConversation = async (conversation: RpgConversation) => {
 		setError(undefined);
@@ -253,12 +352,22 @@ const Chat = () => {
 		setMessages([]);
 	};
 
+	const handleError = async (error_: unknown) => {
+		const message = error_ instanceof Error ? error_.message : String(error_);
+		if (message !== "Cancelled.") {
+			setError(message);
+		}
+		// The AI may have gone away; refresh the status so the notice explains what to do
+		await recheck();
+	};
+
 	const send = async () => {
 		const text = draft.trim();
 		if (text === "" || sending) {
 			return;
 		}
-		setSending(true);
+		const id = newRequestId();
+		setRequestId(id);
 		setError(undefined);
 		const pending: RpgChatDisplayMessage = {
 			id: -1,
@@ -273,6 +382,7 @@ const Chat = () => {
 			const result = await toWorker("rpg", "sendMessage", {
 				conversationId,
 				text,
+				requestId: id,
 			});
 			setConversationId(result.conversationId);
 			setMessages(
@@ -280,16 +390,46 @@ const Chat = () => {
 			);
 			await refreshOffice();
 		} catch (error_) {
+			// Nothing was saved, so put the message back in the box to try again
 			setMessages((prev) => prev.filter((m) => m !== pending));
 			setDraft(text);
-			setError(error_ instanceof Error ? error_.message : String(error_));
+			await handleError(error_);
 		} finally {
-			setSending(false);
+			setRequestId(undefined);
+		}
+	};
+
+	const regenerate = async () => {
+		if (sending || conversationId === undefined) {
+			return;
+		}
+		const id = newRequestId();
+		setRequestId(id);
+		setError(undefined);
+		// Hide the old reply while the new one is written
+		setMessages((prev) =>
+			prev.at(-1)?.role === "assistant" ? prev.slice(0, -1) : prev,
+		);
+		try {
+			await toWorker("rpg", "regenerate", { conversationId, requestId: id });
+			await refreshOffice();
+		} catch (error_) {
+			await handleError(error_);
+		} finally {
+			setMessages(await toWorker("rpg", "getConversation", conversationId));
+			setRequestId(undefined);
+		}
+	};
+
+	const cancel = async () => {
+		if (requestId !== undefined) {
+			await toWorker("rpg", "cancel", requestId);
 		}
 	};
 
 	const agm = office?.character;
-	const ready = status?.reachable && status.configured;
+	const ready = !!status?.ready;
+	const lastMessage = messages.at(-1);
 
 	return (
 		<div className="card">
@@ -308,6 +448,7 @@ const Chat = () => {
 							className="form-select form-select-sm"
 							style={{ maxWidth: 220 }}
 							value={conversationId ?? ""}
+							disabled={sending}
 							onChange={(event) => {
 								const c = office.conversations.find(
 									(c2) => String(c2.id) === event.target.value,
@@ -340,7 +481,7 @@ const Chat = () => {
 				className="card-body"
 				style={{ height: "55vh", minHeight: 300, overflowY: "auto" }}
 			>
-				<BridgeNotice status={status} />
+				<AiNotice status={status} onRecheck={recheck} checking={checking} />
 				{messages.length === 0 && ready ? (
 					<p className="text-body-secondary">
 						Start a conversation. Ask about the roster, standings, finances,
@@ -348,12 +489,42 @@ const Chat = () => {
 					</p>
 				) : null}
 				{messages.map((m) => (
-					<Message key={m.id === -1 ? "pending" : m.id} message={m} />
+					<Message
+						key={m.id === -1 ? "pending" : m.id}
+						message={m}
+						onRegenerate={
+							m === lastMessage && m.role === "assistant" && !sending && ready
+								? regenerate
+								: undefined
+						}
+					/>
 				))}
 				{sending ? (
-					<p className="text-body-secondary fst-italic">
-						{agm ? agm.firstName : "Your assistant"} is thinking...
-					</p>
+					<>
+						{stream?.text ? (
+							<Message
+								message={{
+									id: -2,
+									role: "assistant",
+									text: stream.text,
+									gameDate: undefined as any,
+									createdAtMs: 0,
+								}}
+							/>
+						) : null}
+						<div className="d-flex align-items-center gap-2 mb-2">
+							<span className="text-body-secondary fst-italic">
+								{agm ? agm.firstName : "Your assistant"}{" "}
+								{PHASE_TEXT[stream?.phase ?? "waiting"] || "is thinking..."}
+							</span>
+							<button
+								className="btn btn-sm btn-outline-secondary"
+								onClick={cancel}
+							>
+								Cancel
+							</button>
+						</div>
+					</>
 				) : null}
 				{error ? <div className="alert alert-danger">{error}</div> : null}
 				<div ref={bottomRef} />
@@ -370,7 +541,7 @@ const Chat = () => {
 						className="form-control"
 						rows={2}
 						placeholder={
-							ready ? "Talk to your assistant GM..." : "AI is not set up yet"
+							ready ? "Talk to your assistant GM..." : "AI is not available"
 						}
 						value={draft}
 						disabled={!ready}
@@ -390,18 +561,32 @@ const Chat = () => {
 						Send
 					</button>
 				</form>
-				{office && office.usage.requests > 0 ? (
-					<div className="small text-body-secondary mt-1">
-						AI usage in this league: {office.usage.requests} requests,{" "}
-						{Math.round(
-							(office.usage.inputTokens +
-								office.usage.cacheReadInputTokens +
-								office.usage.cacheCreationInputTokens) /
-								1000,
-						)}
-						k tokens in, {Math.round(office.usage.outputTokens / 1000)}k out
-					</div>
-				) : null}
+				<div className="small text-body-secondary mt-1 d-flex flex-wrap gap-2">
+					{status?.model ? (
+						<span>
+							AI: {status.model} ({status.providerLabel})
+						</span>
+					) : null}
+					{office && office.usage.requests > 0 ? (
+						<span>
+							{office.usage.requests} requests,{" "}
+							{Math.round(office.usage.inputTokens / 1000)}k tokens in,{" "}
+							{Math.round(office.usage.outputTokens / 1000)}k out
+							{office.usage.estimated ? " (estimated)" : ""}, average{" "}
+							{formatMs(office.usage.avgMs)}
+						</span>
+					) : null}
+					{office && office.memoryCount > 0 ? (
+						<span>
+							{agm?.firstName ?? "They"} remembers {office.memoryCount} thing
+							{office.memoryCount === 1 ? "" : "s"}
+							{office.openCommitments.length > 0
+								? `, ${office.openCommitments.length} open promise${office.openCommitments.length === 1 ? "" : "s"}`
+								: ""}
+						</span>
+					) : null}
+					<a href="/settings/ai">AI Settings</a>
+				</div>
 			</div>
 		</div>
 	);

@@ -11,18 +11,20 @@ documented (ARCHITECTURE.md, ZENGM_INTEGRATION.md). Baseline: upstream commit `4
 
 Done:
 
-- Local AI bridge in the dev server, key in `.env.rpg`, loopback-only, provider interface (Anthropic implemented).
+- Local AI bridge in the dev server, loopback-only (now multi-provider, Ollama by default).
 - RPG database per league with versioned migrations.
 - Read-only game-state API: 9 tools (overview, roster, standings, find players, player profile, schedule, finances,
   draft picks, league news).
 - Persistent Assistant GM character with hidden personality traits.
 - Conversation engine with a tool loop, structured validated replies, rollback on failure, usage tracking.
 - Executive Office page: briefing dashboard + chat with conversation history.
-- Verified in the real game with a stand-in AI server. Needs a check with a real API key.
+- Verified in the real game with a stand-in AI server.
+- 2026-12-16: switched to free local AI by default (Ollama qwen3:8b), multi-provider bridge, AI Settings page, JSON
+  protocol, memory retrieval and summaries, streaming/cancel/regenerate. See AI_PROVIDER.md.
 
 Remaining polish (small, do alongside Phase 2):
 
-- Try with a real key and tune the prompt and effort level for cost and quality.
+- Run with real qwen3:8b on Josh's laptop; tune prompt, budgets and presets from real speed and quality.
 - Include RPG data in league export/import/clone.
 - Show estimated cost (not just tokens) in the usage line.
 

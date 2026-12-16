@@ -34,7 +34,12 @@ vision is in `docs/rpg/GAME_DESIGN.md`. Current progress is in `docs/rpg/CURRENT
 - `src/worker/api/rpg.ts`: functions the UI calls with `toWorker("rpg", ...)`.
 - `src/worker/views/executiveOffice.ts` + `src/ui/views/ExecutiveOffice/`: the Executive Office screen.
 - `src/common/rpgTypes.ts`: types shared by worker and UI.
-- `tools/lib/rpgBridge.ts`: local AI bridge inside the dev server. The only code that sees the API key.
+- `tools/lib/rpg/`: local AI bridge inside the dev server (`bridge.ts`), settings (`settings.ts`, saved to the
+  gitignored `.rpg-ai-settings.json`) and provider adapters (`providers/`). The only code that sees API keys.
+- `src/worker/core/rpg/ai/`: provider-neutral AI client, JSON protocol and context budgeting. `facts.ts` and
+  `memory.ts` build each prompt's game facts and character memories.
+- `src/ui/views/AiSettings.tsx`: AI Settings page (`/settings/ai`).
+- `tools/rpg-test/`: stand-in Ollama server and end-to-end script (see TESTING_STRATEGY.md).
 - Touch points in ZenGM files are small and marked with "Franchise RPG" comments: `tools/lib/server.ts`,
   `src/worker/api/index.ts`, `src/worker/core/league/remove.ts`, `src/ui/util/routeInfos.ts`, `src/ui/util/menuItems.tsx`,
   `src/ui/views/index.ts`, `src/worker/views/index.ts`.
@@ -45,13 +50,17 @@ vision is in `docs/rpg/GAME_DESIGN.md`. Current progress is in `docs/rpg/CURRENT
    without a documented reason.
 2. The language model never decides authoritative outcomes. It proposes; validated game code decides and records.
    Model output is untrusted input: validate it (see `structuredReply.ts`).
-3. Never commit API keys. Keys live in `.env.rpg` (gitignored) and are read only by `tools/lib/rpgBridge.ts`.
+3. Never commit API keys. Keys live in `.rpg-ai-settings.json` or `.env.rpg` (both gitignored) and are read only by
+   `tools/lib/rpg/`. The browser never receives a key.
 4. Keep the game playable at every milestone, and verify features in the real game in a browser, not only in tests.
 5. RPG data lives in its own IndexedDB database per league (`rpg-league{lid}`). Schema changes need a new entry in
    `migrations` in `src/worker/core/rpg/db.ts`. Don't change ZenGM's `LEAGUE_DATABASE_VERSION` unless unavoidable.
 6. Keep changes to ZenGM's own files minimal and marked, so upstream updates can still be merged.
 7. Characters only see what they would plausibly know. Ratings given to the AI are fuzzed like the normal UI.
-8. Conversation history sent to the model is append-only (needed for the model's reasoning blocks and prompt caching).
+8. Zero cost by default: free local Ollama (qwen3:8b, 4096 context) is the default. Never add a mandatory paid call, a
+   paid fallback, or paid use without the player's explicit authorization. Keep gameplay provider-neutral (JSON
+   protocol, no native tool calling) and prompts small (budgets in `ai/context.ts`). The engine decides outcomes;
+   the model only voices them.
 9. Write tests for consequential mechanics. Don't present unfinished or mock functionality as complete.
 10. Ask the project owner (Josh, not a developer) only about decisions that change gameplay or need his accounts.
     Report in plain, brief language. Make technical decisions independently and document them here or in `docs/rpg/`.
