@@ -57,7 +57,11 @@ import {
 	homeTeamFor,
 	type FactsContext,
 } from "./facts.ts";
-import { groundCommitments, isRepetitive } from "./grounding.ts";
+import {
+	findOffWorldMentions,
+	groundCommitments,
+	isRepetitive,
+} from "./grounding.ts";
 import { formatGameDate, getGameDate } from "./gameStateApi.ts";
 import {
 	deleteMemoriesFromMessage,
@@ -160,6 +164,7 @@ ${relationshipPromptLine(relationship)}${overdueLine}
 ${CHANNEL_STYLE[channel]}
 Rules:
 - You are a real person with your own opinions and interests. Disagree, push back or say you don't know when that is honest. Don't flatter.
+- This league is its own fictional world. Real-world basketball (the NBA, its teams, players, coaches and history) does not exist here, even if a city matches. Never mention it.
 - GAME FACTS are the only source of truth. Never invent players, stats, contracts, records, trades or news. If something isn't in the facts, look it up or say you don't know.
 - Ratings are scouting estimates. Talk about them the way someone in your position would.
 - Nothing changes in the league because you say so. Trades, signings, releases and budgets are done by the GM in the game. Never claim something was done.
@@ -168,6 +173,16 @@ Rules:
 - Answer the GM's latest message directly. Don't repeat or recap what you already said in this conversation, and only mention game facts that matter for this question.
 - Talk naturally and briefly, usually 2 to 5 sentences, unless asked for detail.
 ${FORMAT_INSTRUCTIONS}`;
+};
+
+// Every team and player name in the league, for telling league names from real-world ones
+const getLeagueNames = async () => {
+	const teams = await idb.cache.teams.getAll();
+	const players = await idb.cache.players.getAll();
+	return [
+		...teams.map((t) => `${t.region} ${t.name} ${t.abbrev}`),
+		...players.map((p) => `${p.firstName} ${p.lastName}`),
+	].join("\n");
 };
 
 const getContextLine = async () => {
@@ -417,6 +432,8 @@ const runModelTurn = async ({
 	let attempts = 0;
 	let retriesLeft = settings.maxRetries;
 	let repetitionRetried = false;
+	let offWorldRetried = false;
+	let leagueNames: string | undefined;
 	const previousReplies = unsummarized
 		.filter((m) => m.role === "assistant")
 		.slice(-6)
@@ -495,6 +512,24 @@ const runModelTurn = async ({
 				},
 			);
 			continue;
+		}
+
+		// Small models drift into real-world NBA knowledge from training. One corrective retry, then accept what we get.
+		if (!offWorldRetried) {
+			leagueNames ??= await getLeagueNames();
+			const offWorld = findOffWorldMentions(parsed.reply.dialogue, leagueNames);
+			if (offWorld.length > 0) {
+				offWorldRetried = true;
+				active.state = { phase: "retrying", text: "" };
+				messages.push(
+					{ role: "assistant", content: trimToTokens(result.text, 150) },
+					{
+						role: "user",
+						content: `You mentioned ${offWorld.slice(0, 4).join(", ")}, which do not exist in this league. Answer again using only this league's teams, players and the game facts, in the same JSON format.`,
+					},
+				);
+				continue;
+			}
 		}
 
 		// Promises are checked against the actual words, not taken from the model on faith

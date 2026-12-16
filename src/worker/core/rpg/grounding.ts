@@ -156,3 +156,35 @@ export const isRepetitive = (dialogue: string, previous: string[]) => {
 		repeated,
 	};
 };
+
+// Real-world basketball the model knows from training. The league is its own world, so a reply that brings these up
+// (outside a league that actually contains them, such as a real-players league) gets one corrective retry.
+const REAL_WORLD_TEAMS =
+	"76ers,Bucks,Bulls,Cavaliers,Cavs,Celtics,Clippers,Grizzlies,Hawks,Heat,Hornets,Jazz,Knicks,Lakers,Mavericks,Mavs,Nuggets,Pacers,Pelicans,Pistons,Raptors,Rockets,Sixers,Spurs,Suns,Thunder,Timberwolves,Trail Blazers,Blazers,Warriors,Wizards,Magic,Kings,Nets".split(
+		",",
+	);
+const REAL_WORLD_PEOPLE =
+	"LeBron James,LeBron,Stephen Curry,Steph Curry,Kevin Durant,Giannis Antetokounmpo,Giannis,Nikola Jokic,Jokic,Luka Doncic,Luka,Joel Embiid,Embiid,Jayson Tatum,Jaylen Brown,Anthony Davis,Kawhi Leonard,Kawhi,James Harden,Damian Lillard,Jimmy Butler,Devin Booker,Ja Morant,Zion Williamson,Zion,Victor Wembanyama,Wembanyama,Wemby,Shai Gilgeous-Alexander,Anthony Edwards,Kyrie Irving,Paul George,Russell Westbrook,Chris Paul,Trae Young,Donovan Mitchell,Klay Thompson,Draymond Green,Michael Jordan,Kobe Bryant,Kobe,Shaquille O'Neal,Shaq,Tim Duncan,Magic Johnson,Larry Bird,Kareem Abdul-Jabbar,Dirk Nowitzki,Dirk,Steve Kerr,Gregg Popovich,Popovich,Erik Spoelstra,Pat Riley,Phil Jackson,Adam Silver,Woj,Adrian Wojnarowski,Shams Charania,Shams".split(
+		",",
+	);
+const REAL_WORLD_LEAGUE = /\b(?:NBA|WNBA|G League|ESPN|NCAA)\b/;
+
+const escapeRegExp = (s: string) => s.replace(/[$()*+.?[\\\]^{|}]/g, "\\$&");
+
+// Names in the reply that belong to the real world, not this league. knownText is every team and player name in the
+// league, so real names are allowed when the league really has them.
+export const findOffWorldMentions = (dialogue: string, knownText: string) => {
+	const known = knownText.toLowerCase();
+	const found: string[] = [];
+	for (const name of [...REAL_WORLD_TEAMS, ...REAL_WORLD_PEOPLE]) {
+		const re = new RegExp(`(?<![\\w'])${escapeRegExp(name)}(?![\\w'])`);
+		if (re.test(dialogue) && !known.includes(name.toLowerCase())) {
+			found.push(name);
+		}
+	}
+	const league = REAL_WORLD_LEAGUE.exec(dialogue);
+	if (league && !known.includes(league[0].toLowerCase())) {
+		found.push(league[0]);
+	}
+	return found;
+};

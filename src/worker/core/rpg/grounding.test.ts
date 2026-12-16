@@ -1,6 +1,7 @@
 import { assert, describe, test } from "vitest";
 import type { RpgStructuredReply } from "../../../common/rpgTypes.ts";
 import {
+	findOffWorldMentions,
 	findPromiseSentences,
 	groundCommitments,
 	isRepetitive,
@@ -114,6 +115,40 @@ describe("repetition", () => {
 				"For the extension, his agent will want four years. I'd cap it at three and keep cap room for free agency.",
 				earlier,
 			).repetitive,
+		);
+	});
+});
+
+describe("staying inside the league's own world", () => {
+	const known = "Boston Massacre, Chicago Whirlwinds, Jaylen Smith, Marcus Lee";
+
+	test("flags real NBA teams, players and the NBA itself", () => {
+		assert.deepStrictEqual(
+			findOffWorldMentions(
+				"We could be the next Warriors. Think Stephen Curry, best shooter in the NBA.",
+				known,
+			),
+			["Warriors", "Stephen Curry", "NBA"],
+		);
+	});
+
+	test("league names and ordinary words pass", () => {
+		assert.deepStrictEqual(
+			findOffWorldMentions(
+				"The Whirlwinds have the heat on them, and Jaylen Smith is a magic passer. Coach Lee likes the jazz.",
+				known,
+			),
+			[],
+		);
+	});
+
+	test("real names are fine when the league really has them", () => {
+		assert.deepStrictEqual(
+			findOffWorldMentions(
+				"LeBron James is still our best player on the Lakers.",
+				"Los Angeles Lakers, LeBron James",
+			),
+			[],
 		);
 	});
 });
