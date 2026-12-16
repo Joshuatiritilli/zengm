@@ -2,6 +2,10 @@
 
 ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work only.
 
+## 2026-12-16: Roadmap
+
+- Added Phase 3.5, Basketball staff (hire, pay and fire coaches and scouts, with effects through ZenGM budget levels).
+
 ## 2026-12-16: Phase 2 (characters, relationships, promise follow-through)
 
 - Talk to anyone: Assistant GM, head coach, owner, every player on the roster, and the GM of every other team, in

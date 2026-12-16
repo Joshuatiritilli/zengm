@@ -45,6 +45,29 @@ and `ValueChangeCalculator` for the other team's valuation, then let the opposin
 derived from that valuation plus relationship modifiers (capped). Execution only after explicit player approval, via
 `processTrade`. Record negotiations and outcomes.
 
+## Phase 3.5: Basketball staff (hire, pay, fire). Added 2026-12-16 at Josh's request
+
+Josh wants to talk to scouts and other staff, and recruit coaches and staff like players, with real effects. The spec
+covers staff (12.5 coaching staff, 17 organization, 17.1 competencies, 17.2 delegation) but the original plan spread it
+over Phases 8 and 10. This phase brings the basketball side forward.
+
+- Staff characters: head coach, assistant coaches, scouting director and scouts, player development director, medical
+  director, analytics. Each a talkable character with ratings (hidden, discovered over time), personality, philosophy,
+  salary and contract length.
+- Staff market: a pool of available coaches and staff each offseason (and firings mid-season), with interviews by
+  conversation, salary demands, and negotiation where the engine sets the range and the character voices it. Other
+  teams hire too.
+- Payroll: staff salaries become the team's coaching, scouting, health and facilities spending in ZenGM's finances, so
+  they show up in expenses and owner mood.
+- Real effects, through ZenGM's existing levers (no new simulation): staff quality sets the effective budget level
+  ZenGM already uses. Coaches drive player progression, scouts how accurate draft prospect ratings are, the medical
+  staff injury rates and recovery, and facilities staff player mood. Staff turnover and fit with the GM affect
+  relationships and morale.
+- Delegation (spec 17.2): for example letting the scouting director build your draft board or the coach set the
+  rotation.
+- Deeper tactical effects of coaches (systems, rotations, chemistry) still come in Phase 10, which changes the game
+  simulation.
+
 ## Phase 4: Narrative events and player management
 
 Event triggers evaluated at phase changes and after game days (losing streaks, minutes drops, expiring contracts,
