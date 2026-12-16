@@ -2,18 +2,29 @@
 
 ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work only.
 
-## 2026-12-16: Characters stay inside the league
+## 2026-12-16: Stay inside this league (real names, fictional teams, multiple leagues)
 
-- Characters were bringing up the real NBA from what the AI model learned in training. The AI never searches the
-  internet; with the default local Ollama model it runs fully offline.
-- Leagues often use real player names on shuffled rosters. The prompt now names the loaded league and season, and says
-  names may match real people but only this league's rosters, stats and careers count.
-- One corrective retry (`grounding.ts`) when a reply names real-world NBA teams, players or the NBA itself that aren't
-  in the league (`findOffWorldMentions`), or puts a league player on the wrong team, such as his real-world team
-  (`findTeamMismatches`). The retry tells the model the player's actual team.
-- Multiple leagues: every AI request is tied to the league that was loaded when it started. If the player switches
-  leagues before the reply arrives, the reply is dropped and the turn rolled back in its own league, so nothing is read
-  from or saved into the wrong league.
+- Characters were bringing up the real NBA from what the AI model learned in training (the AI never searches the
+  internet; the default local Ollama model runs fully offline).
+- Every prompt names the current league and season and says this league is its own world: players may have real names,
+  but their teams, contracts and stats come only from GAME FACTS; teams are real cities with fictional names.
+- One corrective retry (`grounding.ts`) when a reply mentions people not in this league (`findUnknownNames`), real NBA
+  team names (`findWrongTeamNames`), well-known real-world names or the NBA itself (`findOffWorldMentions`), or puts a
+  league player on the wrong team (`findTeamMismatches`, which tells the model the player's actual team).
+- Each league keeps its own RPG database. New: every AI request is tied to the league loaded when it started; if the
+  player switches leagues before the reply arrives, the reply is dropped and the turn rolled back in its own league.
+
+## 2026-12-16: Free agents vs trades, realistic asks (from Josh's play session)
+
+- New read-only query `get_free_agents` (asking contracts, affordable or not under ZenGM's cap rules).
+- Every player in a prompt is labeled: on your team, free agent (can be signed), on another team (requires a trade),
+  or draft prospect. Other teams' rosters are labeled as requiring a trade. New lookup type `freeagents`.
+- Staff and owner get a "what your team can realistically do" section computed by the game: cap space and signing
+  rules, roster spots, trade assets, and how rarely stars are traded. Prompt rule: only ask for achievable moves.
+
+## 2026-12-16: Roadmap
+
+- Added Phase 3.5, Basketball staff (hire, pay and fire coaches and scouts, with effects through ZenGM budget levels).
 
 ## 2026-12-16: Phase 2 (characters, relationships, promise follow-through)
 

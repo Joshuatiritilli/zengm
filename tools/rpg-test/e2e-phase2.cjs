@@ -126,6 +126,30 @@ const lastRequest = () => {
 		gr.system.includes("another team"),
 	);
 
+	// Free agents vs players on other teams (Josh's report, talking to the head coach)
+	await choose("head-coach");
+	const rivalTeam = await page.$eval(
+		"#rpg-contact optgroup[label='Other GMs'] option:last-child",
+		(o) => o.textContent.replace(/ GM.*$/, ""),
+	);
+	await send(
+		`Should we sign a free agent to add depth, or trade with ${rivalTeam} for someone?`,
+	);
+	await waitText("Want me to dig into anything?");
+	const fr = lastRequest();
+	check("free agents listed for the coach", fr.hasFreeAgents);
+	check("other teams' players marked as needing a trade", fr.hasTradeStatus);
+	check("coach told what the team can realistically do", fr.hasSituation);
+	check("free agents marked affordable or not", fr.hasAffordability);
+
+	// Real-world names that aren't in this league get rewritten
+	await send("REALNAMES who should we chase?");
+	await waitText("NAMES_FIXED");
+	check(
+		"real-world names caught and rewritten",
+		!(await page.innerText("body")).includes("LeBron"),
+	);
+
 	// Promise follow-through: scouting budget, checked by the game
 	await choose("assistant-gm");
 	await send("PROMISE: I will raise the scouting budget before the draft.");

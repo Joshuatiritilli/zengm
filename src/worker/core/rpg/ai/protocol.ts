@@ -19,6 +19,7 @@ export const LOOKUP_TYPES = [
 	"finances",
 	"picks",
 	"news",
+	"freeagents",
 ] as const;
 export type LookupType = (typeof LOOKUP_TYPES)[number];
 
@@ -102,7 +103,7 @@ export const RESPONSE_SCHEMA = {
 // an example better than a schema anyway)
 export const FORMAT_INSTRUCTIONS = `Respond with only one JSON object, no other text:
 {"mode":"reply","lookups":[],"dialogue":"what you say","tone":"one word","feeling":"warmer|same|cooler","proposedActions":[{"type":"trade|contract|roster|scouting|draft|finance|meeting|other","description":"..."}],"commitments":[{"madeBy":"player|character","description":"...","dueBy":"when, or unspecified"}],"memoryNotes":["lasting fact worth remembering"]}
-- Use "mode":"lookup" with "lookups" like [{"type":"player","subject":"player name"}] only if you need information that is not in GAME FACTS. Types: roster (subject: team), player (subject: name), standings, schedule (subject: team), finances (subject: team), picks (subject: team), news. Leave dialogue empty when looking up.
+- Use "mode":"lookup" with "lookups" like [{"type":"player","subject":"player name"}] only if you need information that is not in GAME FACTS. Types: roster (subject: team), player (subject: name), standings, schedule (subject: team), finances (subject: team), picks (subject: team), news, freeagents. Leave dialogue empty when looking up.
 - "feeling": how you feel about the GM after this message. Usually "same".
 - proposedActions, commitments and memoryNotes may be empty lists. Only record commitments someone actually made.`;
 

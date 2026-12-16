@@ -61,6 +61,8 @@ import {
 import {
 	findOffWorldMentions,
 	findTeamMismatches,
+	findUnknownNames,
+	findWrongTeamNames,
 	groundCommitments,
 	isRepetitive,
 } from "./grounding.ts";
@@ -183,8 +185,9 @@ ${relationshipPromptLine(relationship)}${overdueLine}
 ${CHANNEL_STYLE[channel]}
 Rules:
 - You are a real person with your own opinions and interests. Disagree, push back or say you don't know when that is honest. Don't flatter.
-- This league is its own world. The real NBA and its history don't exist here. Teams are in real cities but have this league's own names (never call a city's team by its real NBA name). Players may share names with real people, but rosters, stats, contracts and careers are only what happened in this league: never use what you know about the real people or teams.
-- GAME FACTS are the only source of truth. Never invent players, stats, contracts, records, trades or news. If something isn't in the facts, look it up or say you don't know.
+- This league is its own world. Even if players have real names, their teams, contracts, ratings and stats here are different from real life. Teams are named after real cities but are fictional (always use the full team name from GAME FACTS, never a real NBA team name). The real NBA and its teams don't exist here. Use only this league's data. GAME FACTS are the only source of truth. Never invent players, stats, contracts, records, trades or news. If something isn't in the facts, look it up or say you don't know.
+- Only ask for or suggest moves the team can realistically make, given "What your team can realistically do". Don't ask the GM to land stars the team can't afford or trade for.
+- Players on other teams can only be acquired by trade. Only players marked FREE AGENT can be signed. Don't confuse the two.
 - Ratings are scouting estimates. Talk about them the way someone in your position would.
 - Nothing changes in the league because you say so. Trades, signings, releases and budgets are done by the GM in the game. Never claim something was done.
 - "commitments" are only for clear promises in this exchange, like "I'll get you more budget". A question, request, suggestion or plan you discuss is not a commitment. Usually the list is empty.
@@ -366,6 +369,37 @@ const callModel = async ({
 		createdAtMs: Date.now(),
 	});
 	return result;
+};
+
+// Every name that legitimately exists in this league, plus words already in the prompt
+const knownNames = async (promptTexts: string[]) => {
+	const fullNames = new Set<string>();
+	const words = new Set<string>();
+	const addWords = (text: string) => {
+		for (const w of text.toLowerCase().match(/[a-z]+(?:['’-][a-z]+)?/g) ?? []) {
+			words.add(w);
+		}
+	};
+	for (const p of await idb.cache.players.getAll()) {
+		fullNames.add(`${p.firstName} ${p.lastName}`.toLowerCase());
+		addWords(p.lastName);
+	}
+	const teamWords = new Set<string>();
+	for (const t of await idb.cache.teams.getAll()) {
+		addWords(`${t.region} ${t.name} ${t.abbrev}`);
+		for (const w of `${t.region} ${t.name}`.toLowerCase().split(/\s+/)) {
+			teamWords.add(w);
+		}
+	}
+	const db = await getRpgDb();
+	for (const c of await db.getAll("characters")) {
+		fullNames.add(`${c.firstName} ${c.lastName}`.toLowerCase());
+		addWords(`${c.firstName} ${c.lastName}`);
+	}
+	for (const text of promptTexts) {
+		addWords(text);
+	}
+	return { fullNames, words, teamWords };
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -558,19 +592,29 @@ const runModelTurn = async ({
 		// real rosters. One corrective retry with the league's own facts, then accept what we get.
 		if (!groundingRetried) {
 			leagueIndex ??= await getLeagueIndex();
+			const known = await knownNames(messages.map((m) => m.content));
+			const notInLeague = [
+				...findUnknownNames(parsed.reply.dialogue, known),
+				...findWrongTeamNames(parsed.reply.dialogue, known.teamWords),
+				...findOffWorldMentions(parsed.reply.dialogue, leagueIndex.text),
+			].filter((name, i, all) => all.indexOf(name) === i);
 			const problems = [
-				...findOffWorldMentions(parsed.reply.dialogue, leagueIndex.text).map(
-					(name) => `${name} does not exist in this league.`,
-				),
+				...(notInLeague.length > 0
+					? [
+							`${notInLeague.slice(0, 3).join(", ")} ${notInLeague.length === 1 ? "is" : "are"} not in this league.`,
+						]
+					: []),
 				...findTeamMismatches(
 					parsed.reply.dialogue,
 					leagueIndex.players,
 					leagueIndex.teams,
-				).map(
-					(m) =>
-						`In this league ${m.player} plays for the ${leagueIndex!.teamName(m.actualTid)}, not the ${m.saidTeam}.`,
-				),
-			].slice(0, 4);
+				)
+					.slice(0, 2)
+					.map(
+						(m) =>
+							`In this league ${m.player} plays for the ${leagueIndex!.teamName(m.actualTid)}, not the ${m.saidTeam}.`,
+					),
+			];
 			if (problems.length > 0) {
 				groundingRetried = true;
 				active.state = { phase: "retrying", text: "" };

@@ -9,7 +9,8 @@ import { g } from "../../util/index.ts";
 import { dedupeLines, estimateTokens } from "./ai/context.ts";
 import type { LookupRequest } from "./ai/protocol.ts";
 import type { RpgKnowledge } from "../../../common/rpgTypes.ts";
-import { runGameStateTool } from "./gameStateApi.ts";
+import { money, runGameStateTool } from "./gameStateApi.ts";
+import team from "../team/index.ts";
 
 type Section = { title: string; lines: string[]; priority: number };
 
@@ -25,6 +26,22 @@ const statLine = (stats: any) =>
 
 const playerLine = (p: any) =>
 	`${p.name}, ${p.pos}, age ${p.age}, ovr ${p.ovr}/pot ${p.pot}${p.contract ? `, ${p.contract}` : ""}${p.injury ? `, INJURED (${p.injury})` : ""}, ${statLine(p.stats)}`;
+
+// How the user's team could get this player, so characters don't confuse free agents with players on other teams
+export const acquisitionStatus = (tid: number) => {
+	const userTid = g.get("userTid");
+	if (tid === userTid) {
+		return "ON YOUR TEAM";
+	}
+	if (tid === PLAYER.FREE_AGENT) {
+		return "FREE AGENT: can be signed now, no trade needed";
+	}
+	if (tid < 0) {
+		return "DRAFT PROSPECT: can only be drafted";
+	}
+	const abbrev = g.get("teamInfoCache")[tid]?.abbrev ?? "another team";
+	return `ON ${abbrev}: getting him requires a trade`;
+};
 
 export const briefingSection = async (): Promise<Section> => {
 	const { ok, result: o } = await run("get_league_overview");
@@ -50,8 +67,9 @@ const rosterSection = async (
 	if (!ok) {
 		return undefined;
 	}
+	const own = result.isUserTeam === true;
 	return {
-		title: `Roster: ${result.team} (payroll ${result.payroll}), best first`,
+		title: `Roster: ${result.team} (payroll ${result.payroll}), best first${own ? " (your team)" : " (another team: any of these players requires a trade)"}`,
 		priority,
 		lines: result.players.slice(0, limit).map(playerLine),
 	};
@@ -76,10 +94,68 @@ const playerSection = async (
 		title: `Player: ${p.name}`,
 		priority,
 		lines: [
-			`${playerLine(p)}. Team: ${p.team}.`,
+			`${playerLine(p)}. Status: ${acquisitionStatus(p.tid)}.`,
 			`Skills: ${(p.skills ?? []).join(", ") || "none"}. Drafted: ${p.draft ?? "n/a"}.${p.awards?.length ? ` Awards: ${p.awards.slice(-3).join(", ")}.` : ""}`,
 			career ? `Recent seasons: ${career}.` : "",
 		].filter(Boolean),
+	};
+};
+
+const freeAgentsSection = async (
+	limit: number,
+	priority: number,
+): Promise<Section> => {
+	const { result } = await run("get_free_agents", { limit });
+	const lines = (result.players ?? []).map(
+		(p: any) =>
+			`${p.name}, ${p.pos}, age ${p.age}, ovr ${p.ovr}/pot ${p.pot}, asking ${p.asking ?? "n/a"}, ${p.affordable ? "AFFORDABLE for you" : "NOT affordable for you under the cap"}`,
+	);
+	return {
+		title: `Free agents (unsigned, can be signed now without a trade; ${result.count} total, your cap space ${result.yourCapSpace})`,
+		priority,
+		lines: lines.length > 0 ? lines : ["No free agents available."],
+	};
+};
+
+// What the user's team can realistically do, computed by the game, so characters ask for achievable things
+export const situationSection = async (
+	priority: number,
+): Promise<Section | undefined> => {
+	const userTid = g.get("userTid");
+	const { ok, result } = await run("get_team_roster", {});
+	if (!ok) {
+		return undefined;
+	}
+	const players: any[] = result.players ?? [];
+	const payroll = await team.getPayroll(userTid);
+	const capSpace = g.get("salaryCap") - payroll;
+	const capType = g.get("salaryCapType");
+	const picks = await idb.cache.draftPicks.indexGetAll(
+		"draftPicksByTid",
+		userTid,
+	);
+	const stars = players.filter((p) => p.ovr >= 60).length;
+	const youngAssets = players
+		.filter((p) => p.age <= 24 && p.pot >= 55)
+		.map((p) => p.name);
+	const signing =
+		capType === "none"
+			? "No salary cap: any free agent can be signed."
+			: capSpace > 0
+				? `Cap space ${money(capSpace)}: free agents asking up to that can be signed.`
+				: capType === "soft"
+					? `Over the cap by ${money(-capSpace)}: only minimum-contract free agents can be signed. Adding salary otherwise requires trades that send out matching salary.`
+					: `At or over the hard cap: no signings that add salary.`;
+	const rosterRoom = g.get("maxRosterSize") - players.length;
+	return {
+		title: "What your team can realistically do (computed by the game)",
+		priority,
+		lines: [
+			signing,
+			`Roster: ${players.length} players, ${rosterRoom > 0 ? `${rosterRoom} open spot${rosterRoom === 1 ? "" : "s"}` : "full (must release or trade someone to add a player)"}.`,
+			`Trade assets: ${picks.length} draft picks${youngAssets.length > 0 ? `; young players with upside: ${youngAssets.slice(0, 4).join(", ")}` : "; few young players with upside"}. Players rated 60+ (star level): ${stars}.`,
+			"Reality: teams almost never trade a star (ovr 60+) without getting a star, top young talent or several first-round picks back. Most realistic upgrades are role players, affordable free agents and buy-low trades.",
+		],
 	};
 };
 
@@ -197,6 +273,11 @@ const TOPICS: { topic: string; pattern: RegExp }[] = [
 		pattern: /\b(news|around the league|rumou?rs?|injur|happening|league)\b/i,
 	},
 	{ topic: "trade", pattern: /\b(trade|deal|acquire|swap|offer)\b/i },
+	{
+		topic: "freeAgents",
+		pattern:
+			/\b(free agen\w*|fa|sign(ing)?|unsigned|available|pick up|add depth|depth)\b/i,
+	},
 ];
 
 export const detectTopics = (message: string) =>
@@ -389,6 +470,23 @@ export const gatherFacts = async (
 		// Other GMs are usually talking about a deal with the user's team
 		sections.push(await rosterSection(undefined, 8, 3));
 	}
+	if (
+		ctx.knowledge === "internal" &&
+		(topics.has("freeAgents") ||
+			topics.has("roster") ||
+			topics.has("trade") ||
+			generic)
+	) {
+		sections.push(await situationSection(2));
+	}
+	if (topics.has("freeAgents") || topics.has("roster") || topics.has("trade")) {
+		sections.push(
+			await freeAgentsSection(
+				topics.has("freeAgents") ? 8 : 4,
+				topics.has("freeAgents") ? 2 : 5,
+			),
+		);
+	}
 	if (topics.has("standings")) {
 		sections.push(await standingsSection(4));
 	}
@@ -446,6 +544,8 @@ export const answerLookups = async (
 				continue;
 			}
 			section = await playerSection(pids[0]!, 1);
+		} else if (lookup.type === "freeagents") {
+			section = await freeAgentsSection(10, 1);
 		} else if (lookup.type === "standings") {
 			section = await standingsSection(2);
 		} else if (lookup.type === "news") {

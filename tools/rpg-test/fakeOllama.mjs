@@ -68,6 +68,12 @@ const server = http.createServer(async (req, res) => {
 			hasOwnerMood: all.includes("Owner mood"),
 			textChannel: all.includes("text message exchange"),
 			keptMemory: all.includes("kept a promise"),
+			hasFreeAgents: all.includes("Free agents (unsigned"),
+			hasTradeStatus: all.includes("requires a trade"),
+			hasSituation: all.includes("realistically do"),
+			hasAffordability:
+				all.includes("affordable for you") ||
+				all.includes("AFFORDABLE for you"),
 		}) + "\n",
 	);
 	if (r.model !== "qwen3:8b" && r.model !== "qwen3:4b") {
@@ -95,6 +101,26 @@ const server = http.createServer(async (req, res) => {
 			lookups: [],
 			dialogue: "Sorry, let me say that properly. FIXED_AFTER_RETRY.",
 			tone: "apologetic",
+			proposedActions: [],
+			commitments: [],
+			memoryNotes: [],
+		});
+	} else if (last.includes("not in this league")) {
+		out = JSON.stringify({
+			mode: "reply",
+			lookups: [],
+			dialogue: "My mistake. Sticking to our league. NAMES_FIXED.",
+			tone: "calm",
+			proposedActions: [],
+			commitments: [],
+			memoryNotes: [],
+		});
+	} else if (gm.includes("REALNAMES")) {
+		out = JSON.stringify({
+			mode: "reply",
+			lookups: [],
+			dialogue: "We should chase LeBron James like the Lakers did.",
+			tone: "eager",
 			proposedActions: [],
 			commitments: [],
 			memoryNotes: [],

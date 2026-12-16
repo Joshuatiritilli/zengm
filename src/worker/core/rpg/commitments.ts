@@ -372,4 +372,3 @@ export const describeDue = (m: RpgMemory) =>
 	m.due
 		? `${m.due.text !== "unspecified" ? m.due.text : "by season's end"}`
 		: "";
-

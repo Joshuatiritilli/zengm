@@ -172,6 +172,19 @@ const summarizePlayer = (p: any) => {
 	};
 };
 
+// Whether the user's team could sign a player asking this much (thousands of dollars), following ZenGM's cap rules:
+// with a soft cap, a team over the cap can still sign minimum contracts
+export const canAffordSigning = (amount: number, capSpace: number) => {
+	const capType = g.get("salaryCapType");
+	if (capType === "none") {
+		return true;
+	}
+	if (amount <= capSpace) {
+		return true;
+	}
+	return capType === "soft" && amount <= g.get("minContract");
+};
+
 const formatPlayers = (players: Player[], tid?: number) =>
 	player.formatAll(players, {
 		attrs: PLAYER_ATTRS,
@@ -301,8 +314,52 @@ const tools: ToolDefinition[] = [
 			formatted.sort((a: any, b: any) => b.ratings.ovr - a.ratings.ovr);
 			return {
 				team: await teamLabel(tid),
+				tid,
+				isUserTeam: tid === g.get("userTid"),
 				payroll: money(await team.getPayroll(tid)),
 				players: formatted.map(summarizePlayer),
+			};
+		},
+	},
+	{
+		tool: {
+			name: "get_free_agents",
+			description:
+				"Best available free agents (unsigned players any team can sign without a trade), with asking contracts.",
+			input_schema: {
+				type: "object",
+				properties: { limit: { type: "integer" } },
+				required: [],
+			},
+		},
+		handler: async (input) => {
+			const limit =
+				typeof input.limit === "number"
+					? Math.max(1, Math.min(20, Math.round(input.limit)))
+					: 10;
+			const players = await idb.cache.players.indexGetAll(
+				"playersByTid",
+				PLAYER.FREE_AGENT,
+			);
+			const formatted = await formatPlayers(players);
+			formatted.sort((a: any, b: any) => b.ratings.ovr - a.ratings.ovr);
+			const userTid = g.get("userTid");
+			const payroll = await team.getPayroll(userTid);
+			const capSpace = g.get("salaryCap") - payroll;
+			return {
+				count: players.length,
+				yourCapSpace: money(capSpace),
+				players: formatted.slice(0, limit).map((p: any) => ({
+					...summarizePlayer(p),
+					// For free agents ZenGM's contract is what they're asking for
+					asking: summarizePlayer(p).contract,
+					contract: undefined,
+					// Same rule ZenGM applies when signing (contract amounts here are in millions)
+					affordable: canAffordSigning(
+						(p.contract?.amount ?? 0) * 1000,
+						capSpace,
+					),
+				})),
 			};
 		},
 	},
@@ -404,6 +461,7 @@ const tools: ToolDefinition[] = [
 			);
 			return {
 				...summarizePlayer(formatted),
+				tid: p.tid,
 				team:
 					p.tid >= 0
 						? await teamLabel(p.tid)
