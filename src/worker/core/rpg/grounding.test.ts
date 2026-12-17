@@ -3,6 +3,7 @@ import type { RpgStructuredReply } from "../../../common/rpgTypes.ts";
 import {
 	isDeferral,
 	findOffWorldMentions,
+	findNotFreeAgents,
 	findPromiseSentences,
 	findTeamMismatches,
 	findUnknownNames,
@@ -285,5 +286,43 @@ describe("deferrals from Josh's free agent chat", () => {
 		]) {
 			assert.isFalse(isDeferral(text), text);
 		}
+	});
+});
+
+describe("players offered as free agents who are on a team (Josh's free agency chat)", () => {
+	const players = [
+		{ name: "Dejounte Murray", lastName: "Murray", tid: 4 },
+		{ name: "Josh Hart", lastName: "Hart", tid: 7 },
+		{ name: "Jalen Brunson", lastName: "Brunson", tid: 7 },
+		{ name: "Andrew Wiggins", lastName: "Wiggins", tid: 0 },
+		{ name: "Ish Smith", lastName: "Smith", tid: -1 },
+	];
+	const opts = { freeAgencyTalk: true, userTid: 0 };
+
+	test("flags the players from the chat", () => {
+		assert.deepStrictEqual(
+			findNotFreeAgents(
+				"Check out Dejounte Murray for shooting guard depth, Josh Hart for role-player versatility, and Jalen Brunson for a proven playmaker.",
+				players,
+				opts,
+			).map((p) => p.name),
+			["Dejounte Murray", "Josh Hart", "Jalen Brunson"],
+		);
+	});
+
+	test("real free agents, own players, trade talk and other topics pass", () => {
+		for (const text of [
+			"Sign Ish Smith, he fits next to Wiggins.",
+			"We could trade for Brunson if you want a playmaker.",
+		]) {
+			assert.deepStrictEqual(findNotFreeAgents(text, players, opts), [], text);
+		}
+		assert.deepStrictEqual(
+			findNotFreeAgents("Brunson torched us last night.", players, {
+				freeAgencyTalk: false,
+				userTid: 0,
+			}),
+			[],
+		);
 	});
 });

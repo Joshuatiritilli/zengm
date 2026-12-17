@@ -360,3 +360,47 @@ export const isDeferral = (dialogue: string) =>
 	splitSentences(dialogue).some(
 		(s) => !s.trim().endsWith("?") && DEFERRAL.test(s),
 	);
+
+// Players the reply offers as free agent signings who are actually on a team. Small models know real-player names and
+// assume they're available. Only checked when the talk is about free agency or signing, players on the user's own team
+// are fine to mention, and sentences about trades are left alone.
+export const findNotFreeAgents = (
+	dialogue: string,
+	players: LeaguePlayerRef[],
+	{ freeAgencyTalk, userTid }: { freeAgencyTalk: boolean; userTid: number },
+) => {
+	if (
+		!freeAgencyTalk &&
+		!/\b(?:free agen\w*|sign(?:ing|ed)?)\b/i.test(dialogue)
+	) {
+		return [];
+	}
+	const lastNameCounts = new Map<string, number>();
+	for (const p of players) {
+		const key = p.lastName.toLowerCase();
+		lastNameCounts.set(key, (lastNameCounts.get(key) ?? 0) + 1);
+	}
+	const found: LeaguePlayerRef[] = [];
+	for (const sentence of splitSentences(dialogue)) {
+		if (/\btrad(?:e|ed|es|ing)\b/i.test(sentence)) {
+			continue;
+		}
+		const lower = sentence.toLowerCase();
+		for (const p of players) {
+			if (p.tid < 0 || p.tid === userTid || found.includes(p)) {
+				continue;
+			}
+			const named =
+				lower.includes(p.name.toLowerCase()) ||
+				(p.lastName.length >= 4 &&
+					lastNameCounts.get(p.lastName.toLowerCase()) === 1 &&
+					new RegExp(String.raw`\b${escapeRegExp(p.lastName)}\b`).test(
+						sentence,
+					));
+			if (named) {
+				found.push(p);
+			}
+		}
+	}
+	return found;
+};

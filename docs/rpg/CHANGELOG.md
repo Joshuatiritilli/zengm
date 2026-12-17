@@ -2,6 +2,17 @@
 
 ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work only.
 
+## 2026-12-17: Only real free agents get recommended (from Josh's free agency chat)
+
+- The head coach offered Dejounte Murray, Josh Hart and Jalen Brunson as free agents; all three were on other teams.
+  Real-player names make small models assume famous players are available.
+- New check (`findNotFreeAgents` in `grounding.ts`): when the talk is about free agency or signing, a reply that offers
+  a player on another team gets one corrective retry naming his team and listing free agents the team can actually
+  sign. Own players and trade talk are left alone.
+- Free agent facts now list the ones the team can afford first, so an over-the-cap team sees minimum-contract options
+  instead of stars it can't sign.
+- Checked on qwen3:8b: after the correction the coach recommends only signable free agents.
+
 ## 2026-12-17: Characters give real advice instead of stalling
 
 - "Let me check their stats" in a reply is caught (`isDeferral` in `grounding.ts`): the game runs the lookup itself

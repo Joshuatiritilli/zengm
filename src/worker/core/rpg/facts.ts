@@ -121,8 +121,12 @@ const freeAgentsSection = async (
 	limit: number,
 	priority: number,
 ): Promise<Section> => {
-	const { result } = await run("get_free_agents", { limit });
-	const lines = (result.players ?? []).map(
+	// Ones the team can actually sign first: over the cap, the best free agents are usually out of reach
+	const { result } = await run("get_free_agents", { limit: 20 });
+	const players = [...(result.players ?? [])]
+		.sort((a: any, b: any) => Number(b.affordable) - Number(a.affordable))
+		.slice(0, limit);
+	const lines = players.map(
 		(p: any) =>
 			`${p.name}, ${p.pos}, age ${p.age}, ovr ${p.ovr}/pot ${p.pot}${p.skills?.length ? `, ${skillWords(p.skills)}` : ""}${p.stats ? `, ${p.stats.pts}p ${p.stats.trb}r ${p.stats.ast}a this season` : ""}, asking ${p.asking ?? "n/a"}, ${p.affordable ? "AFFORDABLE for you" : "NOT affordable for you under the cap"}`,
 	);
@@ -131,6 +135,15 @@ const freeAgentsSection = async (
 		priority,
 		lines: lines.length > 0 ? lines : ["No free agents available."],
 	};
+};
+
+// Names of the best free agents the team can sign, for correcting a character who names someone else
+export const signableFreeAgentNames = async (limit: number) => {
+	const { result } = await run("get_free_agents", { limit: 20 });
+	return (result.players ?? [])
+		.filter((p: any) => p.affordable)
+		.slice(0, limit)
+		.map((p: any) => `${p.name} (${p.pos}, ovr ${p.ovr}, asking ${p.asking})`);
 };
 
 // What the user's team can realistically do, computed by the game, so characters ask for achievable things
