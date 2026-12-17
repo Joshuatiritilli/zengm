@@ -351,10 +351,10 @@ export const findWrongTeamNames = (
 			new RegExp(String.raw`\b${name}\b`).test(dialogue),
 	);
 
-// "Let me check their stats", "I need to look into it", "Let's compare them": the character promises research instead
-// of answering. Small models do this a lot. Questions back to the GM ("Should I check?") don't count.
+// "Let me check their stats" in a final reply is an empty promise: the character can't do anything after replying.
+// Small models say it instead of using a lookup, so the game catches it and does the lookup for them.
 const DEFERRAL =
-	/\b(?:let me|let's|let us|i'll|i will|i need to|i have to|i'm going to|i want to|we need to|we should|give me (?:a|some) (?:moment|minute|time|day) to)\s+(?:\w+\s+){0,2}?(?:check|look(?:\s+(?:up|into|at|over))?|pull up|dig|review|evaluate|compare|research|analy[sz]e|find out|get back|run the numbers|crunch|study|go over|assess)\b/i;
+	/\b(?:let me|let's|i'll|i will|i need to|i have to|i'm going to|i want to|give me (?:a )?(?:sec|second|moment|minute|day)|i'll get back)\b[^!.?]{0,40}?\b(?:check|look(?:ing)? (?:up|into|at)|evaluate|compare|pull|review|dig|research|analy[sz]e|run the numbers|get back|find out|see who|see how)\b/i;
 
 export const isDeferral = (dialogue: string) =>
 	splitSentences(dialogue).some(

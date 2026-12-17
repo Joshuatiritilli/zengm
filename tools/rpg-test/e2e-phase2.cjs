@@ -142,6 +142,19 @@ const lastRequest = () => {
 	check("coach told what the team can realistically do", fr.hasSituation);
 	check("free agents marked affordable or not", fr.hasAffordability);
 
+	// "Let me check" without checking: the game looks it up and asks again
+	await send("DEFER which free agents should we sign?");
+	await waitText("DEFER_RESOLVED");
+	const deferBody = await page.innerText("body");
+	check(
+		"empty 'let me check' replaced by a real answer with the data",
+		deferBody.includes("WITH_FA_DATA") && !deferBody.includes("Let me look up"),
+	);
+	// A follow-up with no topic words still gets the topic's facts
+	await send("ok go ahead");
+	await page.waitForTimeout(1500);
+	check("follow-up keeps the free agent facts", lastRequest().hasFreeAgents);
+
 	// Real-world names that aren't in this league get rewritten
 	await send("REALNAMES who should we chase?");
 	await waitText("NAMES_FIXED");

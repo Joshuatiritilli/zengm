@@ -124,7 +124,7 @@ const freeAgentsSection = async (
 	const { result } = await run("get_free_agents", { limit });
 	const lines = (result.players ?? []).map(
 		(p: any) =>
-			`${p.name}, ${p.pos}, age ${p.age}, ovr ${p.ovr}/pot ${p.pot}, ${skillWords(p.skills)}${p.stats ? `, ${p.stats.pts}p ${p.stats.trb}r ${p.stats.ast}a in ${p.stats.gp} games` : ""}, asking ${p.asking ?? "n/a"}, ${p.affordable ? "AFFORDABLE for you" : "NOT affordable for you under the cap"}`,
+			`${p.name}, ${p.pos}, age ${p.age}, ovr ${p.ovr}/pot ${p.pot}${p.skills?.length ? `, ${skillWords(p.skills)}` : ""}${p.stats ? `, ${p.stats.pts}p ${p.stats.trb}r ${p.stats.ast}a this season` : ""}, asking ${p.asking ?? "n/a"}, ${p.affordable ? "AFFORDABLE for you" : "NOT affordable for you under the cap"}`,
 	);
 	return {
 		title: `Free agents (unsigned, can be signed now without a trade; ${result.count} total, your cap space ${result.yourCapSpace})`,
@@ -163,12 +163,27 @@ export const situationSection = async (
 					? `Over the cap by ${money(-capSpace)}: only minimum-contract free agents can be signed. Adding salary otherwise requires trades that send out matching salary.`
 					: `At or over the hard cap: no signings that add salary.`;
 	const rosterRoom = g.get("maxRosterSize") - players.length;
+	// Position depth, so "we need a guard" is computed by the game, not guessed
+	const depth = { guards: 0, forwards: 0, centers: 0 };
+	for (const p of players) {
+		const pos = String(p.pos ?? "");
+		if (pos.includes("G")) {
+			depth.guards += 1;
+		}
+		if (pos.includes("F")) {
+			depth.forwards += 1;
+		}
+		if (pos.includes("C")) {
+			depth.centers += 1;
+		}
+	}
 	return {
 		title: "What your team can realistically do (computed by the game)",
 		priority,
 		lines: [
 			signing,
 			`Roster: ${players.length} players, ${rosterRoom > 0 ? `${rosterRoom} open spot${rosterRoom === 1 ? "" : "s"}` : "full (must release or trade someone to add a player)"}.`,
+			`Depth by position (dual positions count twice): ${depth.guards} guards, ${depth.forwards} forwards, ${depth.centers} centers.`,
 			`Trade assets: ${picks.length} draft picks${youngAssets.length > 0 ? `; young players with upside: ${youngAssets.slice(0, 4).join(", ")}` : "; few young players with upside"}. Players rated 60+ (star level): ${stars}.`,
 			"Reality: teams almost never trade a star (ovr 60+) without getting a star, top young talent or several first-round picks back. Most realistic upgrades are role players, affordable free agents and buy-low trades.",
 		],
@@ -458,10 +473,17 @@ export const gatherFacts = async (
 	message: string,
 	maxTokens: number,
 	ctx: FactsContext = { knowledge: "internal" },
+	// Recent conversation, so a follow-up like "go ahead" still gets the facts the topic needs
+	recentText = "",
 ) => {
-	const topics = detectTopics(message);
+	const topics = detectTopics(`${message}\n${recentText}`);
 	const teams = await detectTeams(message);
-	const pids = await detectPlayers(message);
+	const pids = [
+		...(await detectPlayers(message)),
+		...(await detectPlayers(recentText)),
+	]
+		.filter((pid, i, all) => all.indexOf(pid) === i)
+		.slice(0, 3);
 	const home = ctx.homeTeam;
 
 	const sections: (Section | undefined)[] = [await briefingSection()];

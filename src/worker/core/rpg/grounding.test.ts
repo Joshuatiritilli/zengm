@@ -1,13 +1,13 @@
 import { assert, describe, test } from "vitest";
 import type { RpgStructuredReply } from "../../../common/rpgTypes.ts";
 import {
+	isDeferral,
 	findOffWorldMentions,
 	findPromiseSentences,
 	findTeamMismatches,
 	findUnknownNames,
 	findWrongTeamNames,
 	groundCommitments,
-	isDeferral,
 	isRepetitive,
 } from "./grounding.ts";
 
@@ -246,8 +246,29 @@ describe("players on the wrong team (real-player names, shuffled rosters)", () =
 	});
 });
 
-describe("promising to check instead of answering (Josh's free agent chat)", () => {
-	test("catches the deferrals from the chat", () => {
+describe("isDeferral", () => {
+	test("catches empty promises to check later", () => {
+		assert.isTrue(
+			isDeferral(
+				"I need to check their stats and how they fit our system. Let me look up their recent performance.",
+			),
+		);
+		assert.isTrue(
+			isDeferral("Let's evaluate their stats and see who aligns better."),
+		);
+	});
+	test("leaves real answers alone", () => {
+		assert.isFalse(
+			isDeferral(
+				"Sign Banton. He's a 47 ovr guard asking $1.2M, and we only have three guards.",
+			),
+		);
+		assert.isFalse(isDeferral("Do you want me to compare them?"));
+	});
+});
+
+describe("deferrals from Josh's free agent chat", () => {
+	test("caught", () => {
 		for (const text of [
 			"Both players have potential. Let's evaluate their stats and see who aligns better with our system.",
 			"I need to check their stats and how they fit our system. Let me look up their recent performance.",
@@ -257,10 +278,9 @@ describe("promising to check instead of answering (Josh's free agent chat)", () 
 		}
 	});
 
-	test("a real answer or a question back is not a deferral", () => {
+	test("real answers and questions back pass", () => {
 		for (const text of [
 			"Sign Banton. He's 26, ovr 52, asking $2.1M, and we can afford him.",
-			"Robinson-Earl is the better fit: ovr 54 and only asking the minimum.",
 			"Should I look into their medicals?",
 		]) {
 			assert.isFalse(isDeferral(text), text);
