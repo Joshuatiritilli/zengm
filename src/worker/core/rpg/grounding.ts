@@ -350,3 +350,13 @@ export const findWrongTeamNames = (
 			!leagueTeamWords.has(name.toLowerCase()) &&
 			new RegExp(String.raw`\b${name}\b`).test(dialogue),
 	);
+
+// "Let me check their stats", "I need to look into it", "Let's compare them": the character promises research instead
+// of answering. Small models do this a lot. Questions back to the GM ("Should I check?") don't count.
+const DEFERRAL =
+	/\b(?:let me|let's|let us|i'll|i will|i need to|i have to|i'm going to|i want to|we need to|we should|give me (?:a|some) (?:moment|minute|time|day) to)\s+(?:\w+\s+){0,2}?(?:check|look(?:\s+(?:up|into|at|over))?|pull up|dig|review|evaluate|compare|research|analy[sz]e|find out|get back|run the numbers|crunch|study|go over|assess)\b/i;
+
+export const isDeferral = (dialogue: string) =>
+	splitSentences(dialogue).some(
+		(s) => !s.trim().endsWith("?") && DEFERRAL.test(s),
+	);

@@ -58,6 +58,22 @@ export const briefingSection = async (): Promise<Section> => {
 	};
 };
 
+// ZenGM's skill tags in words, so the model can say what a player is good at instead of guessing
+const SKILL_NAMES: Record<string, string> = {
+	"3": "three-point shooter",
+	A: "athlete",
+	B: "ball handler",
+	Di: "interior defender",
+	Dp: "perimeter defender",
+	Po: "post scorer",
+	Ps: "passer",
+	R: "rebounder",
+	V: "volume scorer",
+};
+export const skillWords = (skills: string[] | undefined) =>
+	(skills ?? []).map((s) => SKILL_NAMES[s] ?? s).join(", ") ||
+	"no standout skills";
+
 const rosterSection = async (
 	team: string | undefined,
 	limit: number,
@@ -95,7 +111,7 @@ const playerSection = async (
 		priority,
 		lines: [
 			`${playerLine(p)}. Status: ${acquisitionStatus(p.tid)}.`,
-			`Skills: ${(p.skills ?? []).join(", ") || "none"}. Drafted: ${p.draft ?? "n/a"}.${p.awards?.length ? ` Awards: ${p.awards.slice(-3).join(", ")}.` : ""}`,
+			`Skills: ${skillWords(p.skills)}. Drafted: ${p.draft ?? "n/a"}.${p.awards?.length ? ` Awards: ${p.awards.slice(-3).join(", ")}.` : ""}`,
 			career ? `Recent seasons: ${career}.` : "",
 		].filter(Boolean),
 	};
@@ -108,7 +124,7 @@ const freeAgentsSection = async (
 	const { result } = await run("get_free_agents", { limit });
 	const lines = (result.players ?? []).map(
 		(p: any) =>
-			`${p.name}, ${p.pos}, age ${p.age}, ovr ${p.ovr}/pot ${p.pot}, asking ${p.asking ?? "n/a"}, ${p.affordable ? "AFFORDABLE for you" : "NOT affordable for you under the cap"}`,
+			`${p.name}, ${p.pos}, age ${p.age}, ovr ${p.ovr}/pot ${p.pot}, ${skillWords(p.skills)}${p.stats ? `, ${p.stats.pts}p ${p.stats.trb}r ${p.stats.ast}a in ${p.stats.gp} games` : ""}, asking ${p.asking ?? "n/a"}, ${p.affordable ? "AFFORDABLE for you" : "NOT affordable for you under the cap"}`,
 	);
 	return {
 		title: `Free agents (unsigned, can be signed now without a trade; ${result.count} total, your cap space ${result.yourCapSpace})`,

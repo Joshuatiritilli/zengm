@@ -7,6 +7,7 @@ import {
 	findUnknownNames,
 	findWrongTeamNames,
 	groundCommitments,
+	isDeferral,
 	isRepetitive,
 } from "./grounding.ts";
 
@@ -241,6 +242,28 @@ describe("players on the wrong team (real-player names, shuffled rosters)", () =
 				[],
 				text,
 			);
+		}
+	});
+});
+
+describe("promising to check instead of answering (Josh's free agent chat)", () => {
+	test("catches the deferrals from the chat", () => {
+		for (const text of [
+			"Both players have potential. Let's evaluate their stats and see who aligns better with our system.",
+			"I need to check their stats and how they fit our system. Let me look up their recent performance.",
+			"Both could fit our system. Let's compare their strengths to our needs.",
+		]) {
+			assert.isTrue(isDeferral(text), text);
+		}
+	});
+
+	test("a real answer or a question back is not a deferral", () => {
+		for (const text of [
+			"Sign Banton. He's 26, ovr 52, asking $2.1M, and we can afford him.",
+			"Robinson-Earl is the better fit: ovr 54 and only asking the minimum.",
+			"Should I look into their medicals?",
+		]) {
+			assert.isFalse(isDeferral(text), text);
 		}
 	});
 });

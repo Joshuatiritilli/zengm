@@ -2,6 +2,18 @@
 
 ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work only.
 
+## 2026-12-17: Advice instead of "let me check" (from Josh's free agent chat)
+
+- Characters asked for advice now give a specific recommendation with names and numbers, and never promise to check
+  something later (two new prompt rules).
+- If a reply still defers ("let me look up their stats", "let's compare them"), the game pulls the facts the reply is
+  about and asks for the actual answer, once (`isDeferral` in `grounding.ts`).
+- Facts are gathered for the last few messages too, so follow-ups like "go ahead" keep the players and topic being
+  discussed.
+- Skill tags are written out in words ("three-point shooter", "rebounder"), and free agent lines include skills and
+  stats, so characters describe players from the data instead of guessing.
+- Checked on qwen3:8b with a stand-in prompt: replies name players, skills, asking contracts and a pick.
+
 ## 2026-12-16: Stay inside this league (real names, fictional teams, multiple leagues)
 
 - Characters were bringing up the real NBA from what the AI model learned in training (the AI never searches the
