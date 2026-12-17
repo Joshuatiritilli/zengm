@@ -411,13 +411,26 @@ export type RosterPlayerRef = LeaguePlayerRef & {
 	age: number;
 };
 
-// Core players the reply says to release, cut or drop. Small models pick names at random for "who should we drop";
-// releasing one of the team's best eight players is never sensible advice, so the game corrects it.
+// How much a player is worth keeping: mostly his current rating, with a little credit for young players' upside
+export const playerValue = (p: { ovr: number; pot: number; age: number }) =>
+	p.ovr + (p.age <= 24 ? Math.max(0, p.pot - p.ovr) * 0.25 : 0);
+
+export const RELEASE_CANDIDATES = 4;
+
+export const weakestPlayers = <
+	T extends { ovr: number; pot: number; age: number },
+>(
+	roster: T[],
+	n = RELEASE_CANDIDATES,
+) => [...roster].sort((a, b) => playerValue(a) - playerValue(b)).slice(0, n);
+
+// Players the reply says to release, cut or drop who aren't among the weakest on the roster. Small models pick names
+// almost at random for "who should we drop", so the game checks the pick against its own ranking.
 export const findBadReleases = (
 	dialogue: string,
 	roster: RosterPlayerRef[],
 ) => {
-	const core = [...roster].sort((a, b) => b.ovr - a.ovr).slice(0, 8);
+	const weakest = new Set(weakestPlayers(roster));
 	const found: RosterPlayerRef[] = [];
 	for (const sentence of splitSentences(dialogue)) {
 		if (
@@ -427,7 +440,10 @@ export const findBadReleases = (
 		) {
 			continue;
 		}
-		for (const p of core) {
+		for (const p of roster) {
+			if (weakest.has(p)) {
+				continue;
+			}
 			const named =
 				sentence.toLowerCase().includes(p.name.toLowerCase()) ||
 				(p.lastName.length >= 4 &&

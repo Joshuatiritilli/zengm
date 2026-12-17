@@ -11,6 +11,7 @@ import type { LookupRequest } from "./ai/protocol.ts";
 import type { RpgKnowledge } from "../../../common/rpgTypes.ts";
 import { money, runGameStateTool } from "./gameStateApi.ts";
 import team from "../team/index.ts";
+import { weakestPlayers } from "./grounding.ts";
 
 type Section = { title: string; lines: string[]; priority: number };
 
@@ -158,10 +159,6 @@ export const signableFreeAgentNames = async (limit: number) => {
 		.map((p: any) => `${p.name} (${p.pos}, ovr ${p.ovr}, asking ${p.asking})`);
 };
 
-// How much a player is worth keeping: current rating, plus some credit for young players' upside
-export const playerValue = (p: { ovr: number; pot: number; age: number }) =>
-	p.ovr + (p.age <= 24 ? Math.max(0, p.pot - p.ovr) * 0.5 : 0);
-
 // What the user's team can realistically do, computed by the game, so characters ask for achievable things
 export const situationSection = async (
 	priority: number,
@@ -206,13 +203,13 @@ export const situationSection = async (
 			depth.centers += 1;
 		}
 	}
-	// Who to release for a roster spot is computed, not guessed: the weakest players by value, never the core
-	const byValue = [...players].sort((a, b) => playerValue(a) - playerValue(b));
+	// Who to release for a roster spot is computed, not guessed: the weakest players by value (see grounding.ts)
 	const releaseLines =
 		players.length >= 10
 			? [
-					`If a roster spot is needed, the players to release are the weakest: ${byValue
-						.slice(0, 3)
+					`If a roster spot is needed, release one of the weakest players, weakest first: ${weakestPlayers(
+						players,
+					)
 						.map(
 							(p) =>
 								`${p.name} (ovr ${p.ovr}/pot ${p.pot}, ${p.contract ?? "no contract"})`,

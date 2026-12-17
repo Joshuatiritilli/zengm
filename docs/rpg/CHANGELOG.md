@@ -8,8 +8,11 @@ ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work onl
 - The team situation facts now list the weakest players by value (rating, plus upside for players 24 and under) as
   release candidates, name the 8-man core that should never be released, and explain that a release opens one roster
   spot but frees no cap space.
-- New check (`findBadReleases` in `grounding.ts`): a reply that says to drop, release or cut one of the team's 8 best
-  players gets one corrective retry naming the weakest players instead. "Drop", "release" and "cut" now pull roster
+- Then it suggested releasing Keshon Gilbert and Zuby Ejiofor (41/55) over RayJ Dennis, Jalen Wilson, Asa Newell and
+  Henri Veesaar. Value is now mostly current rating, with only a small bonus for upside at 24 and under
+  (`playerValue`), and the 4 weakest are listed weakest first.
+- New check (`findBadReleases` in `grounding.ts`): a reply that says to drop, release or cut anyone outside the 4
+  weakest gets one corrective retry naming them instead. "Drop", "release" and "cut" now pull roster
   facts.
 
 ## 2026-12-17: Only real free agents get recommended (from Josh's free agency chat)

@@ -11,6 +11,7 @@ import {
 	findWrongTeamNames,
 	groundCommitments,
 	isRepetitive,
+	weakestPlayers,
 } from "./grounding.ts";
 
 const reply = (
@@ -328,40 +329,59 @@ describe("players offered as free agents who are on a team (Josh's free agency c
 	});
 });
 
-describe("releasing core players (Josh's 'who should we drop' chat)", () => {
-	const roster = [
-		["Jalen Johnson", 68],
-		["Aaron Wiggins", 63],
-		["Onyeka Okongwu", 62],
-		["Dyson Daniels", 58],
-		["Corey Kispert", 58],
-		["Jock Landale", 56],
-		["Nickeil Alexander-Walker", 56],
-		["Luguentz Dort", 57],
-		["CJ McCollum", 54],
-		["Keshon Gilbert", 41],
-		["Jalen Wilson", 40],
-		["RayJ Dennis", 39],
-	].map(([name, ovr]) => ({
-		name: name as string,
-		lastName: (name as string).split(" ").at(-1)!,
+describe("who to release (Josh's 'who should we drop' chats)", () => {
+	const roster = (
+		[
+			["Jalen Johnson", 68, 70, 26],
+			["Aaron Wiggins", 63, 64, 28],
+			["Onyeka Okongwu", 62, 63, 27],
+			["Dyson Daniels", 58, 62, 24],
+			["Corey Kispert", 58, 59, 28],
+			["Jock Landale", 56, 56, 32],
+			["Nickeil Alexander-Walker", 56, 56, 29],
+			["Luguentz Dort", 57, 57, 28],
+			["CJ McCollum", 54, 54, 36],
+			["Mouhamed Gueye", 51, 52, 25],
+			["Dorian Finney-Smith", 49, 49, 34],
+			["Keshon Gilbert", 41, 55, 24],
+			["Zuby Ejiofor", 41, 55, 23],
+			["Kingston Flemings", 41, 62, 20],
+			["Jalen Wilson", 40, 41, 27],
+			["Henri Veesaar", 40, 54, 23],
+			["RayJ Dennis", 39, 42, 26],
+			["Asa Newell", 38, 52, 22],
+		] as const
+	).map(([name, ovr, pot, age]) => ({
+		name,
+		lastName: name.split(" ").at(-1)!,
 		tid: 0,
-		ovr: ovr as number,
-		pot: ovr as number,
-		age: 26,
+		ovr,
+		pot,
+		age,
 	}));
 
-	test("flags dropping Dyson Daniels, not Keshon Gilbert", () => {
+	test("the weakest are the ones Josh named", () => {
+		assert.sameMembers(
+			weakestPlayers(roster).map((p) => p.name),
+			["RayJ Dennis", "Jalen Wilson", "Asa Newell", "Henri Veesaar"],
+		);
+	});
+
+	test("flags Daniels, Gilbert and Ejiofor; RayJ Dennis passes", () => {
 		assert.deepStrictEqual(
 			findBadReleases(
 				"I'd suggest dropping one of our lower-impact guards like Keshon Gilbert or Dyson Daniels to make room.",
 				roster,
 			).map((p) => p.name),
-			["Dyson Daniels"],
+			["Dyson Daniels", "Keshon Gilbert"],
 		);
-	});
-
-	test("praising a core player or releasing a bench player passes", () => {
+		assert.deepStrictEqual(
+			findBadReleases(
+				"I'd suggest releasing one of our older players with low upside, like Zuby Ejiofor or Keshon Gilbert.",
+				roster,
+			).map((p) => p.name),
+			["Keshon Gilbert", "Zuby Ejiofor"],
+		);
 		assert.deepStrictEqual(
 			findBadReleases(
 				"Release RayJ Dennis. Daniels stays in the rotation.",

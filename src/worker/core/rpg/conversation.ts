@@ -59,7 +59,6 @@ import {
 	detectTopics,
 	gatherFacts,
 	homeTeamFor,
-	playerValue,
 	freeAgentAffordability,
 	signableFreeAgentNames,
 	type FactsContext,
@@ -74,6 +73,7 @@ import {
 	groundCommitments,
 	isDeferral,
 	isRepetitive,
+	weakestPlayers,
 } from "./grounding.ts";
 import { formatGameDate, getGameDate } from "./gameStateApi.ts";
 import {
@@ -721,17 +721,16 @@ const runModelTurn = async ({
 				leagueIndex.userRoster,
 			);
 			if (badReleases.length > 0) {
-				const weakest = [...leagueIndex.userRoster]
-					.sort((a, b) => playerValue(a) - playerValue(b))
-					.slice(0, 3)
-					.map((p) => `${p.name} (ovr ${p.ovr})`);
+				const weakest = weakestPlayers(leagueIndex.userRoster).map(
+					(p) => `${p.name} (ovr ${p.ovr}/pot ${p.pot})`,
+				);
 				problems.push(
 					`${badReleases
 						.slice(0, 2)
-						.map((p) => `${p.name} (ovr ${p.ovr})`)
+						.map((p) => `${p.name} (ovr ${p.ovr}/pot ${p.pot})`)
 						.join(
 							" and ",
-						)} ${badReleases.length === 1 ? "is one" : "are"} of the team's 8 best players: releasing ${badReleases.length === 1 ? "him" : "them"} makes no sense. If a roster spot is needed, the weakest players are ${weakest.join(", ")}.`,
+						)} ${badReleases.length === 1 ? "isn't" : "aren't"} among the weakest players on the roster. If a roster spot is needed, release one of the weakest, weakest first: ${weakest.join(", ")}.`,
 				);
 			}
 			if (freeAgencyTalk && problems.length > 0) {
