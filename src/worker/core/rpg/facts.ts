@@ -137,6 +137,18 @@ const freeAgentsSection = async (
 	};
 };
 
+// Best free agents with whether the team can afford them, for checking what a character recommends
+export const freeAgentAffordability = async (): Promise<
+	{ name: string; asking: string; affordable: boolean }[]
+> => {
+	const { result } = await run("get_free_agents", { limit: 20 });
+	return (result.players ?? []).map((p: any) => ({
+		name: String(p.name),
+		asking: String(p.asking ?? "n/a"),
+		affordable: Boolean(p.affordable),
+	}));
+};
+
 // Names of the best free agents the team can sign, for correcting a character who names someone else
 export const signableFreeAgentNames = async (limit: number) => {
 	const { result } = await run("get_free_agents", { limit: 20 });

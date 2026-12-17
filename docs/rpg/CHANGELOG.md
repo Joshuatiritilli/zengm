@@ -12,6 +12,8 @@ ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work onl
 - Free agent facts now list the ones the team can afford first, so an over-the-cap team sees minimum-contract options
   instead of stars it can't sign.
 - Checked on qwen3:8b: after the correction the coach recommends only signable free agents.
+- Free agents the team can't pay (asking more than the cap rules allow) are corrected the same way, and every
+  free agency correction lists the free agents the team can sign now.
 
 ## 2026-12-17: Characters give real advice instead of stalling
 

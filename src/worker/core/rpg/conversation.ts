@@ -59,6 +59,7 @@ import {
 	detectTopics,
 	gatherFacts,
 	homeTeamFor,
+	freeAgentAffordability,
 	signableFreeAgentNames,
 	type FactsContext,
 } from "./facts.ts";
@@ -664,27 +665,47 @@ const runModelTurn = async ({
 							`In this league ${m.player} plays for the ${leagueIndex!.teamName(m.actualTid)}, not the ${m.saidTeam}.`,
 					),
 			];
-			// Players offered as free agents who are on a team
+			// Free agency talk: players offered as free agents who are on a team, or that the team can't pay
+			const freeAgencyTalk =
+				detectTopics(`${userText}\n${recentText}`).has("freeAgents") ||
+				/\b(?:free agen\w*|sign(?:ing|ed)?)\b/i.test(parsed.reply.dialogue);
 			const notFree = findNotFreeAgents(
 				parsed.reply.dialogue,
 				leagueIndex.players,
-				{
-					freeAgencyTalk: detectTopics(`${userText}\n${recentText}`).has(
-						"freeAgents",
-					),
-					userTid: g.get("userTid"),
-				},
+				{ freeAgencyTalk, userTid: g.get("userTid") },
 			).slice(0, 3);
 			if (notFree.length > 0) {
-				const signable = await signableFreeAgentNames(4);
 				problems.push(
 					`${notFree
 						.map(
 							(p) => `${p.name} plays for the ${leagueIndex!.teamName(p.tid)}`,
 						)
-						.join(
-							"; ",
-						)}. ${notFree.length === 1 ? "He is" : "They are"} not a free agent and could only come by trade. Only recommend players listed as free agents in GAME FACTS.${signable.length > 0 ? ` Free agents the team can sign now: ${signable.join("; ")}.` : " The team can't sign anyone right now: say so."}`,
+						.join("; ")}: not a free agent, could only come by trade.`,
+				);
+			}
+			const tooExpensive = freeAgencyTalk
+				? (await freeAgentAffordability()).filter(
+						(p) =>
+							!p.affordable &&
+							parsed.reply.dialogue
+								.toLowerCase()
+								.includes(p.name.toLowerCase()),
+					)
+				: [];
+			if (tooExpensive.length > 0) {
+				problems.push(
+					`${tooExpensive
+						.slice(0, 3)
+						.map((p) => `${p.name} asks ${p.asking}`)
+						.join("; ")}: more than the team can pay under the cap rules.`,
+				);
+			}
+			if (freeAgencyTalk && problems.length > 0) {
+				const signable = await signableFreeAgentNames(4);
+				problems.push(
+					signable.length > 0
+						? `Only recommend free agents the team can sign now: ${signable.join("; ")}.`
+						: "The team can't sign any free agent right now: say so.",
 				);
 			}
 			if (problems.length > 0) {
