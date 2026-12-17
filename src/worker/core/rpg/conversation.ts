@@ -59,6 +59,7 @@ import {
 	detectTopics,
 	gatherFacts,
 	homeTeamFor,
+	playerValue,
 	freeAgentAffordability,
 	signableFreeAgentNames,
 	type FactsContext,
@@ -67,6 +68,7 @@ import {
 	findOffWorldMentions,
 	findTeamMismatches,
 	findUnknownNames,
+	findBadReleases,
 	findNotFreeAgents,
 	findWrongTeamNames,
 	groundCommitments,
@@ -227,6 +229,20 @@ const getLeagueIndex = async () => {
 			tid: t.tid,
 			names: [`${t.region} ${t.name}`, t.name],
 		})),
+		// The user's roster with current ratings, for checking "who should we release" advice
+		userRoster: players
+			.filter((p) => p.tid === g.get("userTid"))
+			.map((p) => {
+				const r = p.ratings.at(-1)!;
+				return {
+					name: `${p.firstName} ${p.lastName}`,
+					lastName: p.lastName,
+					tid: p.tid,
+					ovr: r.ovr,
+					pot: r.pot,
+					age: g.get("season") - p.born.year,
+				};
+			}),
 		teamName: (tid: number) => {
 			const t = teams.find((team) => team.tid === tid);
 			return t ? `${t.region} ${t.name}` : "another team";
@@ -698,6 +714,24 @@ const runModelTurn = async ({
 						.slice(0, 3)
 						.map((p) => `${p.name} asks ${p.asking}`)
 						.join("; ")}: more than the team can pay under the cap rules.`,
+				);
+			}
+			const badReleases = findBadReleases(
+				parsed.reply.dialogue,
+				leagueIndex.userRoster,
+			);
+			if (badReleases.length > 0) {
+				const weakest = [...leagueIndex.userRoster]
+					.sort((a, b) => playerValue(a) - playerValue(b))
+					.slice(0, 3)
+					.map((p) => `${p.name} (ovr ${p.ovr})`);
+				problems.push(
+					`${badReleases
+						.slice(0, 2)
+						.map((p) => `${p.name} (ovr ${p.ovr})`)
+						.join(
+							" and ",
+						)} ${badReleases.length === 1 ? "is one" : "are"} of the team's 8 best players: releasing ${badReleases.length === 1 ? "him" : "them"} makes no sense. If a roster spot is needed, the weakest players are ${weakest.join(", ")}.`,
 				);
 			}
 			if (freeAgencyTalk && problems.length > 0) {

@@ -158,6 +158,10 @@ export const signableFreeAgentNames = async (limit: number) => {
 		.map((p: any) => `${p.name} (${p.pos}, ovr ${p.ovr}, asking ${p.asking})`);
 };
 
+// How much a player is worth keeping: current rating, plus some credit for young players' upside
+export const playerValue = (p: { ovr: number; pot: number; age: number }) =>
+	p.ovr + (p.age <= 24 ? Math.max(0, p.pot - p.ovr) * 0.5 : 0);
+
 // What the user's team can realistically do, computed by the game, so characters ask for achievable things
 export const situationSection = async (
 	priority: number,
@@ -202,6 +206,27 @@ export const situationSection = async (
 			depth.centers += 1;
 		}
 	}
+	// Who to release for a roster spot is computed, not guessed: the weakest players by value, never the core
+	const byValue = [...players].sort((a, b) => playerValue(a) - playerValue(b));
+	const releaseLines =
+		players.length >= 10
+			? [
+					`If a roster spot is needed, the players to release are the weakest: ${byValue
+						.slice(0, 3)
+						.map(
+							(p) =>
+								`${p.name} (ovr ${p.ovr}/pot ${p.pot}, ${p.contract ?? "no contract"})`,
+						)
+						.join(
+							"; ",
+						)}. Each release opens one roster spot but frees no cap space: the team still pays the rest of his contract.`,
+					`Core rotation, never release: ${[...players]
+						.sort((a, b) => b.ovr - a.ovr)
+						.slice(0, 8)
+						.map((p) => `${p.name} (${p.ovr})`)
+						.join(", ")}.`,
+				]
+			: [];
 	return {
 		title: "What your team can realistically do (computed by the game)",
 		priority,
@@ -210,6 +235,7 @@ export const situationSection = async (
 			`Roster: ${players.length} players, ${rosterRoom > 0 ? `${rosterRoom} open spot${rosterRoom === 1 ? "" : "s"}` : "full (must release or trade someone to add a player)"}.`,
 			`Depth by position (dual positions count twice): ${depth.guards} guards, ${depth.forwards} forwards, ${depth.centers} centers.`,
 			`Trade assets: ${picks.length} draft picks${youngAssets.length > 0 ? `; young players with upside: ${youngAssets.slice(0, 4).join(", ")}` : "; few young players with upside"}. Players rated 60+ (star level): ${stars}.`,
+			...releaseLines,
 			"Reality: teams almost never trade a star (ovr 60+) without getting a star, top young talent or several first-round picks back. Most realistic upgrades are role players, affordable free agents and buy-low trades.",
 		],
 	};
@@ -306,7 +332,7 @@ const TOPICS: { topic: string; pattern: RegExp }[] = [
 	{
 		topic: "roster",
 		pattern:
-			/\b(roster|lineup|rotation|starters?|bench|depth|players|guys|squad|team look|best player|weakness|strength|needs?)\b/i,
+			/\b(roster|lineup|rotation|starters?|bench|depth|players|guys|squad|team look|best player|weakness|strength|needs?|drop|release|cut|waive|let go|make room|roster spot)\b/i,
 	},
 	{
 		topic: "standings",

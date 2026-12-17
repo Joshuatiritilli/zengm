@@ -3,6 +3,7 @@ import type { RpgStructuredReply } from "../../../common/rpgTypes.ts";
 import {
 	isDeferral,
 	findOffWorldMentions,
+	findBadReleases,
 	findNotFreeAgents,
 	findPromiseSentences,
 	findTeamMismatches,
@@ -322,6 +323,50 @@ describe("players offered as free agents who are on a team (Josh's free agency c
 				freeAgencyTalk: false,
 				userTid: 0,
 			}),
+			[],
+		);
+	});
+});
+
+describe("releasing core players (Josh's 'who should we drop' chat)", () => {
+	const roster = [
+		["Jalen Johnson", 68],
+		["Aaron Wiggins", 63],
+		["Onyeka Okongwu", 62],
+		["Dyson Daniels", 58],
+		["Corey Kispert", 58],
+		["Jock Landale", 56],
+		["Nickeil Alexander-Walker", 56],
+		["Luguentz Dort", 57],
+		["CJ McCollum", 54],
+		["Keshon Gilbert", 41],
+		["Jalen Wilson", 40],
+		["RayJ Dennis", 39],
+	].map(([name, ovr]) => ({
+		name: name as string,
+		lastName: (name as string).split(" ").at(-1)!,
+		tid: 0,
+		ovr: ovr as number,
+		pot: ovr as number,
+		age: 26,
+	}));
+
+	test("flags dropping Dyson Daniels, not Keshon Gilbert", () => {
+		assert.deepStrictEqual(
+			findBadReleases(
+				"I'd suggest dropping one of our lower-impact guards like Keshon Gilbert or Dyson Daniels to make room.",
+				roster,
+			).map((p) => p.name),
+			["Dyson Daniels"],
+		);
+	});
+
+	test("praising a core player or releasing a bench player passes", () => {
+		assert.deepStrictEqual(
+			findBadReleases(
+				"Release RayJ Dennis. Daniels stays in the rotation.",
+				roster,
+			),
 			[],
 		);
 	});

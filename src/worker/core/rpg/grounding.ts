@@ -404,3 +404,40 @@ export const findNotFreeAgents = (
 	}
 	return found;
 };
+
+export type RosterPlayerRef = LeaguePlayerRef & {
+	ovr: number;
+	pot: number;
+	age: number;
+};
+
+// Core players the reply says to release, cut or drop. Small models pick names at random for "who should we drop";
+// releasing one of the team's best eight players is never sensible advice, so the game corrects it.
+export const findBadReleases = (
+	dialogue: string,
+	roster: RosterPlayerRef[],
+) => {
+	const core = [...roster].sort((a, b) => b.ovr - a.ovr).slice(0, 8);
+	const found: RosterPlayerRef[] = [];
+	for (const sentence of splitSentences(dialogue)) {
+		if (
+			!/\b(?:drop|dropping|release|releasing|cut|cutting|waive|waiving|let go|letting go|part ways)\b/i.test(
+				sentence,
+			)
+		) {
+			continue;
+		}
+		for (const p of core) {
+			const named =
+				sentence.toLowerCase().includes(p.name.toLowerCase()) ||
+				(p.lastName.length >= 4 &&
+					new RegExp(String.raw`\b${escapeRegExp(p.lastName)}\b`).test(
+						sentence,
+					));
+			if (named && !found.includes(p)) {
+				found.push(p);
+			}
+		}
+	}
+	return found;
+};

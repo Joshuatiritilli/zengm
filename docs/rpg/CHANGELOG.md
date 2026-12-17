@@ -2,6 +2,16 @@
 
 ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work only.
 
+## 2026-12-17: Sensible "who should we release" advice (from Josh's chat)
+
+- The head coach suggested releasing Dyson Daniels (ovr 58, a starter) to sign a 45-rated free agent.
+- The team situation facts now list the weakest players by value (rating, plus upside for players 24 and under) as
+  release candidates, name the 8-man core that should never be released, and explain that a release opens one roster
+  spot but frees no cap space.
+- New check (`findBadReleases` in `grounding.ts`): a reply that says to drop, release or cut one of the team's 8 best
+  players gets one corrective retry naming the weakest players instead. "Drop", "release" and "cut" now pull roster
+  facts.
+
 ## 2026-12-17: Only real free agents get recommended (from Josh's free agency chat)
 
 - The head coach offered Dejounte Murray, Josh Hart and Jalen Brunson as free agents; all three were on other teams.
