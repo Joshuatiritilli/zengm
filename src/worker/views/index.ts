@@ -9,6 +9,8 @@ export { default as allStarTeams } from "./allStarTeams.ts";
 export { default as allStarThree } from "./allStarThree.ts";
 export { default as autoExpand } from "./autoExpand.ts";
 export { default as autoRelocate } from "./autoRelocate.ts";
+// Franchise RPG
+export { default as aiSettings } from "./aiSettings.ts";
 export { default as awardRaces } from "./awardRaces.ts";
 export { default as awardSettings } from "./awardSettings.ts";
 export { default as awardsRecords } from "./awardsRecords.ts";
@@ -50,6 +52,7 @@ export { default as headToHead } from "./headToHead.ts";
 export { default as headToHeadAll } from "./headToHeadAll.ts";
 export { default as history } from "./history.ts";
 export { default as historyAll } from "./historyAll.ts";
+export { default as executiveOffice } from "./executiveOffice.ts";
 export { default as inbox } from "./inbox.ts";
 export { default as injuries } from "./injuries.ts";
 export { default as keyboardShortcuts } from "./keyboardShortcuts.ts";

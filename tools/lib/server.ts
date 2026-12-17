@@ -4,6 +4,7 @@ import path from "node:path";
 import os from "node:os";
 import { styleText } from "node:util";
 import type { AddressInfo } from "node:net";
+import { handleRpgRequest } from "./rpgBridge.ts";
 
 const DEFAULT_PORT = 3000;
 
@@ -182,6 +183,11 @@ export const startServer = async ({
 		}
 
 		const { pathname } = new URL(req.url!, localUrl);
+
+		// Franchise RPG: local AI bridge, see docs/rpg/AI_PROVIDER.md
+		if (await handleRpgRequest(req, res, new URL(req.url!, localUrl))) {
+			return;
+		}
 
 		if (PREFIXES_STATIC.some((prefix) => pathname.startsWith(prefix))) {
 			showStatic(pathname, res);

@@ -150,6 +150,17 @@ export const menuItems: (MenuItemLink | MenuItemHeader)[] = [
 		},
 	},
 	{
+		type: "link",
+		active: (pageID) => pageID === "executiveOffice",
+		league: true,
+		commandPalette: true,
+		path: ["executive_office"],
+		text: {
+			side: "Executive Office",
+			top: "Office",
+		},
+	},
+	{
 		type: "header",
 		long: "League",
 		short: "L",
@@ -897,6 +908,16 @@ export const menuItems: (MenuItemLink | MenuItemHeader)[] = [
 				commandPaletteOnly: true,
 				path: "/settings/keyboard",
 				text: "Keyboard Shortcuts",
+			},
+			// Franchise RPG
+			{
+				type: "link",
+				active: (pageID) => pageID === "aiSettings",
+				league: true,
+				nonLeague: true,
+				commandPalette: true,
+				path: "/settings/ai",
+				text: "AI Settings",
 			},
 			{
 				type: "link",

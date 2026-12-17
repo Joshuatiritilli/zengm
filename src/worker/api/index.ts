@@ -201,6 +201,7 @@ import { initUILocalGames } from "../util/initUILocalGames.ts";
 import { ValueChangeCalculator } from "../core/team/ValueChangeCalculator.ts";
 import type { GenOrderResult } from "../core/draft/genOrder.ts";
 import undoLog from "./undoLog.ts";
+import rpg from "./rpg.ts";
 import {
 	getAwardsByPlayer,
 	updatePlayerAwards,
@@ -5641,6 +5642,7 @@ const api = {
 	exhibitionGame,
 	leagueFileUpload,
 	playMenu,
+	rpg,
 	toolsMenu,
 	undoLog,
 	main: {

@@ -9,6 +9,8 @@ export { default as AllStarTeams } from "./AllStarTeams/index.tsx";
 export { default as AllStarThree } from "./AllStarThree.tsx";
 export { default as AutoExpand } from "./AutoExpand.tsx";
 export { default as AutoRelocate } from "./AutoRelocate.tsx";
+// Franchise RPG
+export { default as AiSettings } from "./AiSettings.tsx";
 export { default as AwardRaces } from "./AwardRaces.tsx";
 export { default as AwardSettings } from "./AwardSettings/index.tsx";
 export { default as AwardsRecords } from "./AwardsRecords.tsx";
@@ -56,6 +58,7 @@ export { default as History } from "./History.tsx";
 export { default as HistoryAll } from "./HistoryAll.tsx";
 export { default as ImportPlayers } from "./ImportPlayers.tsx";
 export { default as ImportPlayersReal } from "./ImportPlayersReal.tsx";
+export { default as ExecutiveOffice } from "./ExecutiveOffice/index.tsx";
 export { default as Inbox } from "./Inbox.tsx";
 export { default as Injuries } from "./Injuries.tsx";
 export { default as KeyboardShortcuts } from "./KeyboardShortcuts.tsx";
