@@ -28,6 +28,8 @@ import {
 	getTradeAssets,
 	proposeTrade,
 	suggestOfferFromText,
+	getTradeScreenOffer,
+	rivalGmId,
 } from "../core/rpg/index.ts";
 import { g } from "../util/index.ts";
 
@@ -147,8 +149,23 @@ const getTradeBoard = async (characterId: string) => {
 	}
 	return {
 		tid: character.tid,
+		userTid: g.get("userTid"),
 		mine: await getTradeAssets(g.get("userTid")),
 		theirs: await getTradeAssets(character.tid),
+	};
+};
+
+// The deal on ZenGM's Trade screen, and whose GM to talk to about it
+const getTradeScreenDeal = async () => {
+	const offer = await getTradeScreenOffer();
+	if (!offer) {
+		return undefined;
+	}
+	const t = g.get("teamInfoCache")[offer.tid];
+	return {
+		offer,
+		characterId: rivalGmId(offer.tid),
+		teamName: t ? `${t.region} ${t.name}` : "that team",
 	};
 };
 
@@ -170,6 +187,7 @@ const suggestOffer = (param: { characterId: string; text: string }) =>
 export default {
 	approve,
 	getTradeBoard,
+	getTradeScreenDeal,
 	offerTrade,
 	suggestOffer,
 	cancel,

@@ -334,7 +334,12 @@ export const executeOffer = async (
 		};
 	}
 	const teams = toTradeTeams(offer);
+	const onTradeScreen = await getTradeScreenOffer();
 	await trade.processTrade(teams, undefined);
+	// Same as ZenGM's own trade screen: a completed deal is cleared from it
+	if (onTradeScreen?.tid === offer.tid) {
+		await trade.clear();
+	}
 	for (const tid of [teams[0].tid, teams[1].tid]) {
 		const t = await idb.cache.teams.get(tid);
 		const onlyNewPlayers =
@@ -357,4 +362,57 @@ export const executeOffer = async (
 		}
 	}
 	return { done: true, message: "Trade completed.", evaluation };
+};
+
+// The deal the player is building on ZenGM's own Trade screen, if any
+export const getTradeScreenOffer = async (): Promise<
+	RpgTradeOffer | undefined
+> => {
+	const tr = await idb.cache.trade.get(0);
+	if (!tr || tr.teams[0].tid !== g.get("userTid")) {
+		return undefined;
+	}
+	const offer = fromTradeTeams(tr.teams);
+	const count =
+		offer.give.pids.length +
+		offer.give.dpids.length +
+		offer.get.pids.length +
+		offer.get.dpids.length;
+	return count > 0 ? offer : undefined;
+};
+
+// Facts for a GM chat when the player has a deal with this GM's team open on the Trade screen. The game's view only:
+// legality, how the team values it, and the game's own counter.
+export const describeDraftDeal = async (character: RpgCharacter) => {
+	const offer = await getTradeScreenOffer();
+	if (!offer || offer.tid !== character.tid) {
+		return undefined;
+	}
+	const evaluation = await evaluateOffer(offer, character);
+	const lines = [
+		`The GM has this deal drafted on the trade screen (not offered yet): you'd get ${evaluation.giveLabels.join("; ") || "nothing"}, and give ${evaluation.getLabels.join("; ") || "nothing"}.`,
+	];
+	if (!evaluation.ok) {
+		lines.push(`It isn't possible: ${evaluation.errors.join(" ")}`);
+		return lines.join("\n");
+	}
+	if (evaluation.warning) {
+		lines.push(`Salary rules block it as is: ${evaluation.warning}`);
+	}
+	lines.push(
+		`If offered as is, your team would: ${VERDICT_TEXT[evaluation.verdict!]}`,
+	);
+	if (evaluation.verdict !== "accept") {
+		const counter = await counterOffer(offer, character);
+		if (counter) {
+			const c = await evaluateOffer(counter, character);
+			lines.push(
+				`What would make it work for you (worked out by the game): you'd also get ${c.giveLabels.join("; ")}, and give ${c.getLabels.join("; ") || "nothing"}.`,
+			);
+		}
+	}
+	lines.push(
+		"You only agree to a deal when the GM sends it as an offer. Talk about this draft using only these facts.",
+	);
+	return lines.join("\n");
 };

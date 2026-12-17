@@ -69,6 +69,7 @@ const server = http.createServer(async (req, res) => {
 			textChannel: all.includes("text message exchange"),
 			keptMemory: all.includes("kept a promise"),
 			hasFreeAgents: all.includes("Free agents (unsigned"),
+			hasDraftDeal: all.includes("TRADE SCREEN DRAFT"),
 			hasTradeStatus: all.includes("requires a trade"),
 			hasSituation: all.includes("realistically do"),
 			hasAffordability:

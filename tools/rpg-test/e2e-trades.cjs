@@ -83,9 +83,8 @@ const lastRequest = () => {
 			"Trade completed",
 		),
 	);
-	const theirPicks = await page.$$eval(
-		"label[for^='trade-get-pick-']",
-		(els) => els.map((e) => e.textContent),
+	const theirPicks = await page.$$eval("label[for^='trade-get-pick-']", (els) =>
+		els.map((e) => e.textContent),
 	);
 	check(
 		"pick moved to the other team in ZenGM",
@@ -133,6 +132,56 @@ const lastRequest = () => {
 	await idle();
 	await page.waitForTimeout(1000);
 	check("chat fills in the trade card", await get(1).isChecked(), theirName);
+
+	// 5) A deal built on ZenGM's Trade screen: the office points to that GM and loads it
+	const otherGms = await page.$$eval(
+		"#rpg-contact optgroup[label='Other GMs'] option",
+		(os) => os.map((o) => o.value),
+	);
+	const otherGm = otherGms[1];
+	const otherBoard = await page.evaluate(
+		(id) => self.bbgm.toWorker("rpg", "getTradeBoard", id),
+		otherGm,
+	);
+	const theirPick = otherBoard.theirs.find((x) => x.kind === "pick");
+	// What the player would do on ZenGM's Trade screen: ask that team for a pick
+	await page.evaluate(
+		({ userTid, tid, dpid }) =>
+			self.bbgm.toWorker("main", "createTrade", [
+				{
+					tid: userTid,
+					pids: [],
+					dpids: [],
+					pidsExcluded: [],
+					dpidsExcluded: [],
+				},
+				{ tid, pids: [], dpids: [dpid], pidsExcluded: [], dpidsExcluded: [] },
+			]),
+		{ userTid: otherBoard.userTid, tid: otherBoard.tid, dpid: theirPick.id },
+	);
+	// Coming back to the office window shows the deal and whose GM to talk to
+	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+	await page.waitForSelector("[data-testid=trade-screen-deal]", {
+		timeout: 15000,
+	});
+	check("office points to the Trade screen deal", true);
+	await page.getByRole("button", { name: "Talk to their GM about it" }).click();
+	await page.waitForSelector("[data-testid=trade-notice]", { timeout: 15000 });
+	check(
+		"trade card loaded from the Trade screen",
+		(await page.isChecked(`#trade-get-pick-${theirPick.id}`)) &&
+			(await page.innerText("[data-testid=trade-notice]")).includes(
+				"Loaded your Trade screen deal",
+			),
+	);
+	await page.fill("textarea", "What do you think of the deal I'm working on?");
+	await page.keyboard.press("Enter");
+	await idle();
+	await page.waitForTimeout(500);
+	check(
+		"GM sees the Trade screen draft with the game's view",
+		lastRequest().hasDraftDeal,
+	);
 
 	await page.screenshot({ path: "./phase3-trade.png", fullPage: true });
 	await browser.close();

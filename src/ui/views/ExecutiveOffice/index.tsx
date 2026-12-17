@@ -27,6 +27,9 @@ type OfficeInfo = Awaited<ReturnType<typeof getOfficeInfo>>;
 const getOfficeInfo = (characterId?: string) =>
 	toWorker("rpg", "getOffice", characterId);
 
+const getTradeScreenDeal = () =>
+	toWorker("rpg", "getTradeScreenDeal", undefined);
+
 const Card = ({ title, children }: { title: string; children: ReactNode }) => (
 	<div className="card mb-3">
 		<div className="card-header fw-bold py-2">{title}</div>
@@ -332,6 +335,7 @@ const TradeBuilder = ({
 	offer,
 	setOffer,
 	onPropose,
+	onLoadTradeScreen,
 	disabled,
 	gmName,
 }: {
@@ -339,6 +343,7 @@ const TradeBuilder = ({
 	offer: RpgTradeOffer;
 	setOffer: (offer: RpgTradeOffer) => void;
 	onPropose: (note: string) => void;
+	onLoadTradeScreen: () => void;
 	disabled: boolean;
 	gmName: string;
 }) => {
@@ -406,6 +411,14 @@ const TradeBuilder = ({
 						}}
 					>
 						Propose trade
+					</button>
+					<button
+						className="btn btn-sm btn-outline-secondary text-nowrap"
+						disabled={disabled}
+						onClick={onLoadTradeScreen}
+						title="Use the deal you built on the Trade screen"
+					>
+						Load from Trade screen
 					</button>
 					<button
 						className="btn btn-sm btn-outline-secondary"
@@ -543,6 +556,9 @@ const Chat = () => {
 	const [offer, setOffer] = useState<RpgTradeOffer | undefined>();
 	const [tradeNotice, setTradeNotice] = useState<string | undefined>();
 	const [approving, setApproving] = useState(false);
+	const [screenDeal, setScreenDeal] = useState<
+		Awaited<ReturnType<typeof getTradeScreenDeal>> | undefined
+	>();
 	const bottomRef = useRef<HTMLDivElement>(null);
 	const sending = requestId !== undefined;
 
@@ -563,7 +579,17 @@ const Chat = () => {
 			if (info.character.role === "rivalGm") {
 				const b = await toWorker("rpg", "getTradeBoard", id);
 				setBoard(b);
-				setOffer(emptyOffer(b.tid));
+				// Start from the deal on the Trade screen when it's with this team
+				const deal = await getTradeScreenDeal();
+				setScreenDeal(deal);
+				if (deal && deal.offer.tid === b.tid) {
+					setOffer(deal.offer);
+					setTradeNotice(
+						`Loaded your Trade screen deal with the ${deal.teamName}.`,
+					);
+				} else {
+					setOffer(emptyOffer(b.tid));
+				}
 			} else {
 				setBoard(undefined);
 				setOffer(undefined);
@@ -693,6 +719,34 @@ const Chat = () => {
 			await handleError(error_);
 		} finally {
 			setRequestId(undefined);
+		}
+	};
+
+	// The Trade screen is often open in another window: look again when this window gets focus
+	useEffect(() => {
+		const refresh = async () => setScreenDeal(await getTradeScreenDeal());
+		refresh();
+		window.addEventListener("focus", refresh);
+		return () => window.removeEventListener("focus", refresh);
+	}, []);
+
+	const loadTradeScreen = async () => {
+		const deal = await getTradeScreenDeal();
+		setScreenDeal(deal);
+		if (!board) {
+			return;
+		}
+		if (deal && deal.offer.tid === board.tid) {
+			setOffer(deal.offer);
+			setTradeNotice(
+				`Loaded your Trade screen deal with the ${deal.teamName}.`,
+			);
+		} else {
+			setTradeNotice(
+				deal
+					? `Your Trade screen deal is with the ${deal.teamName}, not this team.`
+					: "There's no deal on the Trade screen yet.",
+			);
 		}
 	};
 
@@ -901,6 +955,24 @@ const Chat = () => {
 					style={{ height: "55vh", minHeight: 300, overflowY: "auto" }}
 				>
 					<AiNotice status={status} onRecheck={recheck} checking={checking} />
+					{screenDeal && screenDeal.characterId !== characterId ? (
+						<div
+							className="alert alert-info py-2 d-flex align-items-center gap-2 flex-wrap"
+							data-testid="trade-screen-deal"
+						>
+							<span>
+								You have a deal with the {screenDeal.teamName} on the Trade
+								screen.
+							</span>
+							<button
+								className="btn btn-sm btn-primary"
+								disabled={sending}
+								onClick={() => selectCharacter(screenDeal.characterId)}
+							>
+								Talk to their GM about it
+							</button>
+						</div>
+					) : null}
 					{office?.resolutions.map((r, i) => (
 						<div
 							key={i}
@@ -1025,6 +1097,7 @@ const Chat = () => {
 					offer={offer}
 					setOffer={setOffer}
 					onPropose={proposeTrade}
+					onLoadTradeScreen={loadTradeScreen}
 					disabled={!ready || sending || approving}
 					gmName={agm.firstName}
 				/>

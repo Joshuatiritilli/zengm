@@ -78,7 +78,7 @@ import {
 	weakestPlayers,
 	tradeWordsMismatch,
 } from "./grounding.ts";
-import { describeDecision } from "./trades.ts";
+import { describeDecision, describeDraftDeal } from "./trades.ts";
 import { formatGameDate, getGameDate } from "./gameStateApi.ts";
 import {
 	deleteMemoriesFromMessage,
@@ -529,7 +529,7 @@ const runModelTurn = async ({
 		facts ? `GAME FACTS:\n${facts}` : "",
 		memories.text ? `WHAT YOU REMEMBER:\n${memories.text}` : "",
 		decision
-			? `THE GAME'S DECISION (final, computed by the game; voice it, don't change it):\n${decision}`
+			? `${verdict ? "THE GAME'S DECISION (final, computed by the game; voice it, don't change it)" : "TRADE SCREEN DRAFT (computed by the game)"}:\n${decision}`
 			: "",
 		`${contextLine} GM: ${userText}`,
 	]
@@ -1002,7 +1002,12 @@ export const runTurn = async ({
 			conversation,
 			priorMessages: chat,
 			userText,
-			decision,
+			// Without a formal offer, a GM still sees the deal the player is drafting on the Trade screen
+			decision:
+				decision ??
+				(character.role === "rivalGm"
+					? await describeDraftDeal(character)
+					: undefined),
 			verdict,
 		});
 		assertSameLeague(active);

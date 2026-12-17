@@ -2,6 +2,13 @@
 
 ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work only.
 
+## 2026-12-17: Trade screen deals in trade talks
+
+- The office reads the deal on ZenGM's Trade screen (`getTradeScreenOffer`): a banner points to that team's GM, the
+  trade card loads the deal ("Load from Trade screen"), and the GM's prompt gets the draft with the game's view
+  (salary rules, the team's verdict, the game's counter) as "TRADE SCREEN DRAFT".
+- A trade made from the office clears the matching Trade screen deal, like ZenGM's own Propose.
+
 ## 2026-12-17: Phase 3, trade negotiations with other GMs
 
 - Trade card in the office when talking to another team's GM: tick your players and picks and theirs (naming players
