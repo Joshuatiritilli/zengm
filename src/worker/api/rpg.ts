@@ -1,6 +1,7 @@
 // Franchise RPG: functions the UI can call with toWorker("rpg", ...)
 import type {
 	RpgConversation,
+	RpgTradeOffer,
 	RpgPromiseDisplay,
 } from "../../common/rpgTypes.ts";
 import {
@@ -23,7 +24,12 @@ import {
 	listConversations,
 	regenerateLastReply,
 	sendMessageToCharacter,
+	approveTrade,
+	getTradeAssets,
+	proposeTrade,
+	suggestOfferFromText,
 } from "../core/rpg/index.ts";
+import { g } from "../util/index.ts";
 
 const getStatus = () => getAiStatus();
 
@@ -133,7 +139,39 @@ const getStream = (requestId: string) => getStreamState(requestId);
 
 const cancel = (requestId: string) => cancelRequest(requestId);
 
+// Both sides' tradable assets for the trade card
+const getTradeBoard = async (characterId: string) => {
+	const character = await getCharacter(characterId);
+	if (!character || character.role !== "rivalGm") {
+		throw new Error("Trades are negotiated with another team's GM.");
+	}
+	return {
+		tid: character.tid,
+		mine: await getTradeAssets(g.get("userTid")),
+		theirs: await getTradeAssets(character.tid),
+	};
+};
+
+const offerTrade = (param: {
+	conversationId?: number;
+	characterId: string;
+	channel?: RpgConversation["channel"];
+	offer: RpgTradeOffer;
+	note?: string;
+	requestId?: string;
+}) => proposeTrade(param);
+
+const approve = (param: { messageId: number; useCounter: boolean }) =>
+	approveTrade(param);
+
+const suggestOffer = (param: { characterId: string; text: string }) =>
+	suggestOfferFromText(param.characterId, param.text);
+
 export default {
+	approve,
+	getTradeBoard,
+	offerTrade,
+	suggestOffer,
 	cancel,
 	getConversation,
 	getOffice,

@@ -19,6 +19,8 @@ import type {
 	RpgRelationship,
 	RpgStreamState,
 	RpgStructuredReply,
+	RpgTradeAttachment,
+	RpgTradeVerdict,
 } from "../../../common/rpgTypes.ts";
 import { PLAYER } from "../../../common/constants.ts";
 import { g } from "../../util/index.ts";
@@ -74,7 +76,9 @@ import {
 	isDeferral,
 	isRepetitive,
 	weakestPlayers,
+	tradeWordsMismatch,
 } from "./grounding.ts";
+import { describeDecision } from "./trades.ts";
 import { formatGameDate, getGameDate } from "./gameStateApi.ts";
 import {
 	deleteMemoriesFromMessage,
@@ -154,7 +158,7 @@ const ROLE_SETUP: Record<RpgCharacter["role"], (team: string) => string> = {
 	owner: (team) =>
 		`You own the ${team}. The GM (the player) works for you and answers to you. You judge them on results and on your own priorities.`,
 	rivalGm: (team) =>
-		`You run the ${team}. The person you are talking with is the GM of another team (the player). Be cordial but protect your team's interests and don't reveal your plans. You can discuss trade ideas, but no trade is agreed in conversation: a real offer has to be made through the trade screen.`,
+		`You run the ${team}. The person you are talking with is the GM of another team (the player). Be cordial but protect your team's interests and don't reveal your plans. You can discuss trade ideas, but you never agree to a deal in conversation: the GM has to put a real offer on the trade card, and the game tells you your team's answer.`,
 	player: (team) =>
 		`You are a professional basketball player for the ${team}. You are talking with the GM (the player), who controls your contract and your role. Speak like a pro athlete, in your own voice.`,
 };
@@ -274,6 +278,7 @@ const toDisplay = (m: RpgMessage): RpgChatDisplayMessage => ({
 	meta: m.meta,
 	gameDate: m.gameDate,
 	createdAtMs: m.createdAtMs,
+	trade: m.trade,
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -443,12 +448,16 @@ const runModelTurn = async ({
 	conversation,
 	priorMessages,
 	userText,
+	decision,
+	verdict,
 }: {
 	active: ActiveRequest;
 	character: RpgCharacter;
 	conversation: RpgConversation;
 	priorMessages: RpgMessage[];
 	userText: string;
+	decision?: string;
+	verdict?: RpgTradeVerdict;
 }): Promise<TurnResult> => {
 	const settings = await getAiSettingsSummary();
 	const relationship = await getRelationship(character);
@@ -468,7 +477,11 @@ const runModelTurn = async ({
 		contextWindow: settings.contextWindow,
 		maxResponseTokens: settings.maxResponseTokens,
 		systemTokens: estimateTokens(system),
-		userTokens: estimateTokens(userText) + estimateTokens(contextLine) + 10,
+		userTokens:
+			estimateTokens(userText) +
+			estimateTokens(contextLine) +
+			estimateTokens(decision ?? "") +
+			10,
 	});
 
 	const recentText = priorMessages
@@ -515,6 +528,9 @@ const runModelTurn = async ({
 	const finalUser = [
 		facts ? `GAME FACTS:\n${facts}` : "",
 		memories.text ? `WHAT YOU REMEMBER:\n${memories.text}` : "",
+		decision
+			? `THE GAME'S DECISION (final, computed by the game; voice it, don't change it):\n${decision}`
+			: "",
 		`${contextLine} GM: ${userText}`,
 	]
 		.filter(Boolean)
@@ -540,6 +556,7 @@ const runModelTurn = async ({
 	let retriesLeft = settings.maxRetries;
 	let repetitionRetried = false;
 	let deferralRetried = false;
+	let verdictRetried = false;
 	let groundingRetried = false;
 	let leagueIndex: Awaited<ReturnType<typeof getLeagueIndex>> | undefined;
 	const previousReplies = unsummarized
@@ -605,6 +622,23 @@ const runModelTurn = async ({
 				},
 			);
 			continue;
+		}
+
+		// A GM's words must match the game's trade decision
+		if (verdict && !verdictRetried) {
+			const mismatch = tradeWordsMismatch(parsed.reply.dialogue, verdict);
+			if (mismatch) {
+				verdictRetried = true;
+				active.state = { phase: "retrying", text: "" };
+				messages.push(
+					{ role: "assistant", content: trimToTokens(result.text, 150) },
+					{
+						role: "user",
+						content: `${mismatch} Follow THE GAME'S DECISION exactly. Answer again in the same JSON format.`,
+					},
+				);
+				continue;
+			}
 		}
 
 		// "Let me check their stats" ends the turn without checking. Do the lookup for the character and ask again.
@@ -865,13 +899,17 @@ const maybeSummarize = async (conversationId: number) => {
 	}
 };
 
-const runTurn = async ({
+export const runTurn = async ({
 	requestId,
 	conversationId,
 	characterId,
 	channel,
 	text,
 	regenerate,
+	decision,
+	verdict,
+	trade,
+	afterReply,
 }: {
 	requestId: string;
 	conversationId?: number;
@@ -879,6 +917,10 @@ const runTurn = async ({
 	channel?: RpgConversation["channel"];
 	text?: string;
 	regenerate: boolean;
+	decision?: string;
+	verdict?: RpgTradeVerdict;
+	trade?: RpgTradeAttachment;
+	afterReply?: (character: RpgCharacter) => Promise<void>;
 }) => {
 	const active = startRequest(requestId);
 	const db = await getRpgDb();
@@ -928,6 +970,12 @@ const runTurn = async ({
 			}
 			userText = lastUser.text;
 			chat = chat.filter((m) => m.id! < lastUser.id!);
+			// A trade reply keeps the game's decision when regenerated
+			if (last?.role === "assistant" && last.trade) {
+				trade = last.trade;
+				verdict = last.trade.evaluation.verdict;
+				decision = describeDecision(last.trade.evaluation, last.trade.counter);
+			}
 		} else {
 			userText = (text ?? "").trim();
 			if (userText === "") {
@@ -954,6 +1002,8 @@ const runTurn = async ({
 			conversation,
 			priorMessages: chat,
 			userText,
+			decision,
+			verdict,
 		});
 		assertSameLeague(active);
 
@@ -963,6 +1013,7 @@ const runTurn = async ({
 			kind: "chat",
 			text: turn.reply.dialogue,
 			structured: turn.reply,
+			trade,
 			toolCalls: turn.lookups.map((l) => ({
 				name: `lookup_${l.type}`,
 				input: { subject: l.subject },
@@ -1002,6 +1053,10 @@ const runTurn = async ({
 					: "conversationCooler",
 				`Conversation: ${trimToTokens(userText, 20)}`,
 			);
+		}
+
+		if (afterReply) {
+			await afterReply(character);
 		}
 
 		const saved = await db.get("messages", id);

@@ -152,6 +152,7 @@ export type RpgMessage = {
 	toolCalls?: RpgToolCallSummary[];
 	gameDate: RpgGameDate;
 	createdAtMs: number;
+	trade?: RpgTradeAttachment;
 	// How the reply was produced, for the AI settings page and debugging
 	meta?: {
 		provider?: string;
@@ -249,6 +250,7 @@ export type RpgChatDisplayMessage = {
 	toolCalls?: RpgToolCallSummary[];
 	gameDate: RpgGameDate;
 	createdAtMs: number;
+	trade?: RpgTradeAttachment;
 };
 
 export type RpgContact = {
@@ -272,4 +274,55 @@ export type RpgPromiseDisplay = {
 	overdue: boolean;
 	resolution?: string;
 	resolvedAt?: RpgGameDate;
+};
+
+// Phase 3: trade negotiations. The engine (ZenGM's trade code) decides; characters only voice the decision.
+export type RpgTradeSide = { pids: number[]; dpids: number[] };
+
+export type RpgTradeOffer = {
+	tid: number; // the other team
+	give: RpgTradeSide; // from the user's team
+	get: RpgTradeSide; // from the other team
+};
+
+export type RpgTradeVerdict = "accept" | "close" | "bad" | "insulting";
+
+export type RpgTradeAsset = {
+	kind: "player" | "pick";
+	id: number;
+	label: string; // "Dyson Daniels, G, 24, ovr 58, $25.0M thru 2030" or "2027 1st round pick"
+	untradable?: string;
+};
+
+export type RpgTradeEvaluation = {
+	ok: boolean;
+	errors: string[]; // invalid offer (wrong team, untradable, trades blocked)
+	warning?: string; // ZenGM's salary cap rule warning: the trade can't be made as is
+	verdict?: RpgTradeVerdict;
+	dv?: number; // ZenGM's value change for the other team (positive = they gain)
+	modifier?: number; // relationship nudge added to dv, capped
+	giveLabels: string[];
+	getLabels: string[];
+	rosterNote?: string;
+};
+
+export type RpgNegotiation = {
+	id?: number;
+	characterId: string;
+	conversationId?: number;
+	tid: number;
+	offer: RpgTradeOffer;
+	evaluation: RpgTradeEvaluation;
+	counter?: RpgTradeOffer;
+	status: "proposed" | "countered" | "executed" | "declined";
+	gameDate: RpgGameDate;
+};
+
+// Shown as a trade card under the GM's reply: the engine's decision and, if any, its counteroffer
+export type RpgTradeAttachment = {
+	negotiationId: number;
+	offer: RpgTradeOffer;
+	evaluation: RpgTradeEvaluation;
+	counter?: { offer: RpgTradeOffer; evaluation: RpgTradeEvaluation };
+	executed?: boolean;
 };

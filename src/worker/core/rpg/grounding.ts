@@ -457,3 +457,23 @@ export const findBadReleases = (
 	}
 	return found;
 };
+
+// A rival GM's words have to match the game's trade decision
+const SAYS_YES =
+	/\b(?:you(?:'ve| have) got (?:a|yourself a) deal|(?:it's|that's) a deal|we have a deal|i(?:'ll| will| can) (?:do|accept|take) (?:that|this|it)|i accept|sounds good, let's do it|let's do it)\b/i;
+const SAYS_NO =
+	/\b(?:no deal|can't do (?:that|this|it)|cannot do (?:that|this|it)|(?:i'll|i will|have to|must|going to) pass|not (?:going to|gonna) happen|i (?:reject|decline)|not enough|that's a no)\b/i;
+
+export const tradeWordsMismatch = (
+	dialogue: string,
+	verdict: "accept" | "close" | "bad" | "insulting",
+) => {
+	if (verdict === "accept") {
+		return SAYS_NO.test(dialogue) && !SAYS_YES.test(dialogue)
+			? "Your team accepts this deal, but you turned it down."
+			: undefined;
+	}
+	return SAYS_YES.test(dialogue)
+		? "Your team does NOT accept this deal as offered, but you agreed to it."
+		: undefined;
+};

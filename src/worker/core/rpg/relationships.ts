@@ -19,6 +19,8 @@ export const RELATIONSHIP_EVENTS = {
 	conversationCooler: { rapport: -2 },
 	promiseKept: { trust: 10, respect: 3, rapport: 3 },
 	promiseBroken: { trust: -15, respect: -5, rapport: -5 },
+	tradeCompleted: { trust: 5, respect: 3, rapport: 4 },
+	tradeLowball: { respect: -3 },
 } satisfies Record<string, Change>;
 
 export type RelationshipEvent = keyof typeof RELATIONSHIP_EVENTS;

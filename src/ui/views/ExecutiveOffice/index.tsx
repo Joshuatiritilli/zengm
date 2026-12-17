@@ -18,6 +18,9 @@ import type {
 	RpgChatDisplayMessage,
 	RpgConversation,
 	RpgStreamState,
+	RpgTradeAsset,
+	RpgTradeAttachment,
+	RpgTradeOffer,
 } from "../../../common/rpgTypes.ts";
 
 type OfficeInfo = Awaited<ReturnType<typeof getOfficeInfo>>;
@@ -189,12 +192,249 @@ const AiNotice = ({
 const formatMs = (ms: number) =>
 	ms >= 10_000 ? `${Math.round(ms / 1000)}s` : `${(ms / 1000).toFixed(1)}s`;
 
+const VERDICT_BADGE: Record<string, [string, string]> = {
+	accept: ["text-bg-success", "They accept"],
+	close: ["text-bg-warning", "Close, but no"],
+	bad: ["text-bg-danger", "They say no"],
+	insulting: ["text-bg-danger", "Way off"],
+};
+
+const TradeResult = ({
+	trade,
+	onApprove,
+	busy,
+}: {
+	trade: RpgTradeAttachment;
+	onApprove?: (useCounter: boolean) => void;
+	busy: boolean;
+}) => {
+	const e = trade.evaluation;
+	const [badgeClass, badgeText] = !e.ok
+		? ["text-bg-danger", "Not possible"]
+		: e.warning
+			? ["text-bg-danger", "Breaks salary rules"]
+			: VERDICT_BADGE[e.verdict!]!;
+	const canMake = e.ok && !e.warning && e.verdict === "accept";
+	return (
+		<div className="mt-2 pt-2 border-top small" data-testid="trade-result">
+			<div className="fw-bold mb-1">
+				Trade offer{" "}
+				<span className={clsx("badge", badgeClass)}>{badgeText}</span>
+				{trade.executed ? (
+					<span className="badge text-bg-success ms-1">Done</span>
+				) : null}
+			</div>
+			<div>You send: {e.giveLabels.join("; ") || "nothing"}</div>
+			<div>You get: {e.getLabels.join("; ") || "nothing"}</div>
+			{e.errors.length > 0 ? (
+				<div className="text-danger">{e.errors.join(" ")}</div>
+			) : null}
+			{e.warning ? <div className="text-danger">{e.warning}</div> : null}
+			{e.rosterNote ? <div className="text-warning">{e.rosterNote}</div> : null}
+			{trade.counter ? (
+				<div className="mt-1">
+					<span className="fw-bold">Their counter:</span> you send{" "}
+					{trade.counter.evaluation.giveLabels.join("; ")}, you get{" "}
+					{trade.counter.evaluation.getLabels.join("; ") || "nothing"}
+					{trade.counter.evaluation.rosterNote ? (
+						<div className="text-warning">
+							{trade.counter.evaluation.rosterNote}
+						</div>
+					) : null}
+				</div>
+			) : null}
+			{onApprove && !trade.executed ? (
+				<div className="d-flex gap-2 mt-2">
+					{canMake ? (
+						<button
+							className="btn btn-sm btn-success"
+							disabled={busy}
+							onClick={() => onApprove(false)}
+						>
+							Make this trade
+						</button>
+					) : null}
+					{trade.counter ? (
+						<button
+							className="btn btn-sm btn-outline-success"
+							disabled={busy}
+							onClick={() => onApprove(true)}
+						>
+							Accept their counter
+						</button>
+					) : null}
+				</div>
+			) : null}
+		</div>
+	);
+};
+
+type TradeBoard = {
+	tid: number;
+	mine: RpgTradeAsset[];
+	theirs: RpgTradeAsset[];
+};
+
+const emptyOffer = (tid: number): RpgTradeOffer => ({
+	tid,
+	give: { pids: [], dpids: [] },
+	get: { pids: [], dpids: [] },
+});
+
+const AssetList = ({
+	assets,
+	side,
+	offer,
+	onToggle,
+	disabled,
+}: {
+	assets: RpgTradeAsset[];
+	side: "give" | "get";
+	offer: RpgTradeOffer;
+	onToggle: (side: "give" | "get", asset: RpgTradeAsset) => void;
+	disabled: boolean;
+}) => (
+	<div
+		className="border rounded p-1"
+		style={{ maxHeight: 180, overflowY: "auto" }}
+	>
+		{assets.map((a) => {
+			const list = a.kind === "player" ? offer[side].pids : offer[side].dpids;
+			const id = `trade-${side}-${a.kind}-${a.id}`;
+			return (
+				<div className="form-check small" key={id} title={a.untradable}>
+					<input
+						className="form-check-input"
+						type="checkbox"
+						id={id}
+						checked={list.includes(a.id)}
+						disabled={disabled || !!a.untradable}
+						onChange={() => onToggle(side, a)}
+					/>
+					<label
+						className={clsx(
+							"form-check-label",
+							a.untradable ? "text-body-secondary" : "",
+						)}
+						htmlFor={id}
+					>
+						{a.label}
+						{a.untradable ? " (untradable)" : ""}
+					</label>
+				</div>
+			);
+		})}
+	</div>
+);
+
+const TradeBuilder = ({
+	board,
+	offer,
+	setOffer,
+	onPropose,
+	disabled,
+	gmName,
+}: {
+	board: TradeBoard;
+	offer: RpgTradeOffer;
+	setOffer: (offer: RpgTradeOffer) => void;
+	onPropose: (note: string) => void;
+	disabled: boolean;
+	gmName: string;
+}) => {
+	const [note, setNote] = useState("");
+	const toggle = (side: "give" | "get", a: RpgTradeAsset) => {
+		const key = a.kind === "player" ? "pids" : "dpids";
+		const list = offer[side][key];
+		setOffer({
+			...offer,
+			[side]: {
+				...offer[side],
+				[key]: list.includes(a.id)
+					? list.filter((x) => x !== a.id)
+					: [...list, a.id],
+			},
+		});
+	};
+	const count =
+		offer.give.pids.length +
+		offer.give.dpids.length +
+		offer.get.pids.length +
+		offer.get.dpids.length;
+	return (
+		<div className="card mb-3" data-testid="trade-builder">
+			<div className="card-header fw-bold py-2">
+				Trade card: make {gmName} an offer
+			</div>
+			<div className="card-body py-2">
+				<div className="row g-2">
+					<div className="col-md-6">
+						<div className="small fw-bold mb-1">You send</div>
+						<AssetList
+							assets={board.mine}
+							side="give"
+							offer={offer}
+							onToggle={toggle}
+							disabled={disabled}
+						/>
+					</div>
+					<div className="col-md-6">
+						<div className="small fw-bold mb-1">You get</div>
+						<AssetList
+							assets={board.theirs}
+							side="get"
+							offer={offer}
+							onToggle={toggle}
+							disabled={disabled}
+						/>
+					</div>
+				</div>
+				<div className="d-flex gap-2 mt-2">
+					<input
+						className="form-control form-control-sm"
+						placeholder="Anything to say with the offer (optional)"
+						value={note}
+						onChange={(event) => setNote(event.target.value)}
+						disabled={disabled}
+					/>
+					<button
+						className="btn btn-sm btn-primary text-nowrap"
+						disabled={disabled || count === 0}
+						onClick={() => {
+							onPropose(note);
+							setNote("");
+						}}
+					>
+						Propose trade
+					</button>
+					<button
+						className="btn btn-sm btn-outline-secondary"
+						disabled={disabled || count === 0}
+						onClick={() => setOffer(emptyOffer(board.tid))}
+					>
+						Clear
+					</button>
+				</div>
+				<div className="small text-body-secondary mt-1">
+					The game decides whether they accept, using its own trade logic. Your
+					relationship with {gmName} can tip a close deal. Nothing happens until
+					you click "Make this trade".
+				</div>
+			</div>
+		</div>
+	);
+};
+
 const Message = ({
 	message,
 	onRegenerate,
+	onApproveTrade,
+	busy = false,
 }: {
 	message: RpgChatDisplayMessage;
 	onRegenerate?: () => void;
+	onApproveTrade?: (messageId: number, useCounter: boolean) => void;
+	busy?: boolean;
 }) => {
 	const isUser = message.role === "user";
 	const s = message.structured;
@@ -226,6 +466,17 @@ const Message = ({
 							</div>
 						))}
 					</div>
+				) : null}
+				{message.trade ? (
+					<TradeResult
+						trade={message.trade}
+						busy={busy}
+						onApprove={
+							onApproveTrade
+								? (useCounter) => onApproveTrade(message.id, useCounter)
+								: undefined
+						}
+					/>
 				) : null}
 				{!isUser ? (
 					<div className="small text-body-secondary mt-1 d-flex gap-2 flex-wrap">
@@ -288,6 +539,10 @@ const Chat = () => {
 	const [requestId, setRequestId] = useState<string | undefined>();
 	const [stream, setStream] = useState<RpgStreamState | undefined>();
 	const [error, setError] = useState<string | undefined>();
+	const [board, setBoard] = useState<TradeBoard | undefined>();
+	const [offer, setOffer] = useState<RpgTradeOffer | undefined>();
+	const [tradeNotice, setTradeNotice] = useState<string | undefined>();
+	const [approving, setApproving] = useState(false);
 	const bottomRef = useRef<HTMLDivElement>(null);
 	const sending = requestId !== undefined;
 
@@ -303,7 +558,16 @@ const Chat = () => {
 			setError(undefined);
 			setCharacterId(id);
 			setChannel("office");
+			setTradeNotice(undefined);
 			const info = await refreshOffice(id);
+			if (info.character.role === "rivalGm") {
+				const b = await toWorker("rpg", "getTradeBoard", id);
+				setBoard(b);
+				setOffer(emptyOffer(b.tid));
+			} else {
+				setBoard(undefined);
+				setOffer(undefined);
+			}
 			const latest = info.conversations[0];
 			setConversationId(latest?.id);
 			setMessages(
@@ -406,6 +670,22 @@ const Chat = () => {
 				await toWorker("rpg", "getConversation", result.conversationId),
 			);
 			await refreshOffice(characterId);
+			// Talking about players with another GM fills in the trade card
+			if (board && offer) {
+				const empty =
+					offer.give.pids.length +
+						offer.give.dpids.length +
+						offer.get.pids.length +
+						offer.get.dpids.length ===
+					0;
+				const suggested = await toWorker("rpg", "suggestOffer", {
+					characterId,
+					text,
+				});
+				if (suggested && empty) {
+					setOffer(suggested);
+				}
+			}
 		} catch (error_) {
 			// Nothing was saved, so put the message back in the box to try again
 			setMessages((prev) => prev.filter((m) => m !== pending));
@@ -413,6 +693,60 @@ const Chat = () => {
 			await handleError(error_);
 		} finally {
 			setRequestId(undefined);
+		}
+	};
+
+	const proposeTrade = async (note: string) => {
+		if (!offer || sending) {
+			return;
+		}
+		const id = newRequestId();
+		setRequestId(id);
+		setError(undefined);
+		setTradeNotice(undefined);
+		try {
+			const result = await toWorker("rpg", "offerTrade", {
+				conversationId,
+				characterId,
+				channel,
+				offer,
+				note,
+				requestId: id,
+			});
+			setConversationId(result.conversationId);
+			setMessages(
+				await toWorker("rpg", "getConversation", result.conversationId),
+			);
+			await refreshOffice(characterId);
+		} catch (error_) {
+			await handleError(error_);
+		} finally {
+			setRequestId(undefined);
+		}
+	};
+
+	const approveTrade = async (messageId: number, useCounter: boolean) => {
+		setApproving(true);
+		setError(undefined);
+		try {
+			const result = await toWorker("rpg", "approve", {
+				messageId,
+				useCounter,
+			});
+			setTradeNotice(result.message);
+			if (conversationId !== undefined) {
+				setMessages(await toWorker("rpg", "getConversation", conversationId));
+			}
+			if (result.done) {
+				const b = await toWorker("rpg", "getTradeBoard", characterId);
+				setBoard(b);
+				setOffer(emptyOffer(b.tid));
+			}
+			await refreshOffice(characterId);
+		} catch (error_) {
+			await handleError(error_);
+		} finally {
+			setApproving(false);
 		}
 	};
 
@@ -588,6 +922,8 @@ const Chat = () => {
 						<Message
 							key={m.id === -1 ? "pending" : m.id}
 							message={m}
+							busy={approving || sending}
+							onApproveTrade={approveTrade}
 							onRegenerate={
 								m === lastMessage && m.role === "assistant" && !sending && ready
 									? regenerate
@@ -621,6 +957,11 @@ const Chat = () => {
 								</button>
 							</div>
 						</>
+					) : null}
+					{tradeNotice ? (
+						<div className="alert alert-info py-2" data-testid="trade-notice">
+							{tradeNotice}
+						</div>
 					) : null}
 					{error ? <div className="alert alert-danger">{error}</div> : null}
 					<div ref={bottomRef} />
@@ -678,6 +1019,16 @@ const Chat = () => {
 					</div>
 				</div>
 			</div>
+			{board && offer && agm ? (
+				<TradeBuilder
+					board={board}
+					offer={offer}
+					setOffer={setOffer}
+					onPropose={proposeTrade}
+					disabled={!ready || sending || approving}
+					gmName={agm.firstName}
+				/>
+			) : null}
 			{office ? <Promises promises={office.promises} /> : null}
 		</>
 	);

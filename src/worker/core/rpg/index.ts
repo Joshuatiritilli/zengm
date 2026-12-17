@@ -7,3 +7,5 @@ export * from "./db.ts";
 export * from "./gameStateApi.ts";
 export * from "./memory.ts";
 export * from "./relationships.ts";
+export * from "./trades.ts";
+export * from "./tradeTalk.ts";

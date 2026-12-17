@@ -38,7 +38,11 @@ CHARACTER_SYSTEM.md and MEMORY_SYSTEM.md.
 Left for later: agents and other staff types, relationships between characters, characters starting conversations
 (Phase 4), more checkable promise types.
 
-## Phase 3: Conversational trade negotiations
+## Phase 3: Conversational trade negotiations (first version done 2026-12-17)
+
+Done: `rpg/trades.ts` (evaluate, counter, execute through ZenGM), `rpg/tradeTalk.ts` (offer in a conversation, the
+GM voices the engine's decision), trade card in the office, negotiation records (RPG DB v4). Later: GMs proposing
+their own deals, multi-team trades, trade rumors in the news.
 
 Wrap `core/trade`: tools `evaluate_trade`, `propose_trade` that build a trade object, run `trade.summary` for legality
 and `ValueChangeCalculator` for the other team's valuation, then let the opposing GM character negotiate within bounds

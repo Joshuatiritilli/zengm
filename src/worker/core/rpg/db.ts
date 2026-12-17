@@ -9,12 +9,13 @@ import type {
 	RpgConversation,
 	RpgMemory,
 	RpgMessage,
+	RpgNegotiation,
 	RpgRelationship,
 	RpgUsageRecord,
 } from "../../../common/rpgTypes.ts";
 import { g } from "../../util/index.ts";
 
-export const RPG_DATABASE_VERSION = 3;
+export const RPG_DATABASE_VERSION = 4;
 
 export interface RpgDB extends DBSchema {
 	meta: {
@@ -61,6 +62,13 @@ export interface RpgDB extends DBSchema {
 			toId: string;
 		};
 	};
+	negotiations: {
+		key: number;
+		value: RpgNegotiation;
+		indexes: {
+			characterId: string;
+		};
+	};
 }
 
 export const getRpgDbName = (lid: number) => `rpg-league${lid}`;
@@ -100,6 +108,14 @@ const migrations: ((db: IDBPDatabase<RpgDB>) => void)[] = [
 		});
 		relationships.createIndex("fromId", "fromId");
 		relationships.createIndex("toId", "toId");
+	},
+	// 3 -> 4: trade negotiations (offers, the engine's verdicts, outcomes)
+	(db) => {
+		const negotiations = db.createObjectStore("negotiations", {
+			keyPath: "id",
+			autoIncrement: true,
+		});
+		negotiations.createIndex("characterId", "characterId");
 	},
 ];
 

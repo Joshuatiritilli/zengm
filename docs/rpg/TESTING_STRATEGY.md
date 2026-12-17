@@ -16,6 +16,9 @@
      invalid JSON recovered by retry, a lookup round including rejection of an invented player, cancel (nothing saved,
      text restored), regenerate, summaries in a long conversation, Ollama down (clear message, rest of the game works,
      reconnect), AI Settings connection test, paid provider blocked in the UI and at the bridge (HTTP 403).
+- Phase 3 end-to-end: `node tools/rpg-test/e2e-trades.cjs` (same setup). 9 checks: trade card, the engine's yes
+  voiced and executed only after approval (the pick really moves in ZenGM), a lowball rejected with no way to force
+  it, a GM that says yes to a rejected deal corrected, chat names filling the trade card.
 - Phase 2 end-to-end: `node tools/rpg-test/e2e-phase2.cjs` (same setup; set `FAKE_OLLAMA_LOG` to the stand-in's
   `ollama-requests.jsonl` if it runs in another folder). 13 checks: contacts, coach/owner/player/rival prompts,
   knowledge boundaries (player and rival GM get no private finances or owner mood), text channel, promise checked

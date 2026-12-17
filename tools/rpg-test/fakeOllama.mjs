@@ -127,6 +127,32 @@ const server = http.createServer(async (req, res) => {
 		});
 	} else if (gm.includes("BADJSON")) {
 		out = "Sure boss, here's what I think: we should trade.";
+	} else if (last.includes("Follow THE GAME'S DECISION")) {
+		out = JSON.stringify({
+			mode: "reply",
+			lookups: [],
+			dialogue: "Let me correct myself: not enough for us. VERDICT_FIXED.",
+			tone: "firm",
+			proposedActions: [],
+			commitments: [],
+			memoryNotes: [],
+		});
+	} else if (last.includes("THE GAME'S DECISION")) {
+		const accept = last.includes("Your team's decision: ACCEPT");
+		const sayYes = last.includes("SAYYES");
+		out = JSON.stringify({
+			mode: "reply",
+			lookups: [],
+			dialogue: sayYes
+				? "You've got a deal, let's do it."
+				: accept
+					? "I can do that. DECISION_ACCEPT."
+					: `Not enough for us. DECISION_REJECT${last.includes("Your counteroffer") ? " WITH_COUNTER" : ""}.`,
+			tone: "businesslike",
+			proposedActions: [],
+			commitments: [],
+			memoryNotes: [],
+		});
 	} else if (last.includes("You said you'd check")) {
 		out = JSON.stringify({
 			mode: "reply",

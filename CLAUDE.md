@@ -31,7 +31,7 @@ vision is in `docs/rpg/GAME_DESIGN.md`. Current progress is in `docs/rpg/CURRENT
 ## Where RPG code lives
 
 - `src/worker/core/rpg/`: engines that run in the game worker: character registry (`characters.ts`), conversations,
-  relationships (`relationships.ts`), promise follow-through (`commitments.ts`), promise grounding (`grounding.ts`),
+  relationships (`relationships.ts`), promise follow-through (`commitments.ts`), promise grounding (`grounding.ts`), trades (`trades.ts`, `tradeTalk.ts`),
   game-state API, RPG database.
 - `src/worker/api/rpg.ts`: functions the UI calls with `toWorker("rpg", ...)`.
 - `src/worker/views/executiveOffice.ts` + `src/ui/views/ExecutiveOffice/`: the Executive Office screen.

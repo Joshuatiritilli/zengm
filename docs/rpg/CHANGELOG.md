@@ -2,6 +2,19 @@
 
 ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work only.
 
+## 2026-12-17: Phase 3, trade negotiations with other GMs
+
+- Trade card in the office when talking to another team's GM: tick your players and picks and theirs (naming players
+  in the chat fills it in), add a note, propose.
+- The engine decides (`rpg/trades.ts`): ZenGM's salary rules (`trade.summary`), the other team's valuation
+  (`ValueChangeCalculator`, same thresholds as ZenGM's trade screen), counteroffers (`makeItWork`, up to 2 more
+  assets). Relationship nudge capped at 0.75. Offers are validated (ownership, untradable players, deadline).
+- The GM voices the decision (`rpg/tradeTalk.ts`, "THE GAME'S DECISION" in the prompt); `tradeWordsMismatch` sends
+  back a reply that agrees to a rejected deal or refuses an accepted one.
+- Trades execute only on "Make this trade" / "Accept their counter", re-evaluated at that moment, through ZenGM's
+  `processTrade`. Completed trades build the relationship; lowball offers cost a little respect.
+- RPG database v4 (`negotiations`). New unit tests and `tools/rpg-test/e2e-trades.cjs`.
+
 ## 2026-12-17: Sensible "who should we release" advice (from Josh's chat)
 
 - The head coach suggested releasing Dyson Daniels (ovr 58, a starter) to sign a 45-rated free agent.
