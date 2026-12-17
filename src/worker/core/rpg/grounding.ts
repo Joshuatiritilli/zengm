@@ -350,3 +350,13 @@ export const findWrongTeamNames = (
 			!leagueTeamWords.has(name.toLowerCase()) &&
 			new RegExp(String.raw`\b${name}\b`).test(dialogue),
 	);
+
+// "Let me check their stats" in a final reply is an empty promise: the character can't do anything after replying.
+// Small models say it instead of using a lookup, so the game catches it and does the lookup for them.
+const DEFERRAL =
+	/\b(?:let me|let's|i'll|i will|i need to|i have to|i'm going to|i want to|give me (?:a )?(?:sec|second|moment|minute|day)|i'll get back)\b[^!.?]{0,40}?\b(?:check|look(?:ing)? (?:up|into|at)|evaluate|compare|pull|review|dig|research|analy[sz]e|run the numbers|get back|find out|see who|see how)\b/i;
+
+export const isDeferral = (dialogue: string) =>
+	splitSentences(dialogue).some(
+		(s) => !s.trim().endsWith("?") && DEFERRAL.test(s),
+	);

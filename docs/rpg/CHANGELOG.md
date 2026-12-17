@@ -2,6 +2,14 @@
 
 ZenGM's own change log is the root `CHANGELOG.md`. This file covers RPG work only.
 
+## 2026-12-17: Characters give real advice instead of stalling
+
+- "Let me check their stats" in a reply is caught (`isDeferral` in `grounding.ts`): the game runs the lookup itself
+  (players named, free agents, roster) and asks the character to answer with the results, once per reply.
+- Facts are picked from the last few messages too, so a follow-up like "go ahead" keeps the free agent data.
+- Prompt rules: give specific recommendations with names and numbers; never promise to check later.
+- Free agent lines add skills and this season's stats; the team situation adds depth by position.
+
 ## 2026-12-16: Stay inside this league (real names, fictional teams, multiple leagues)
 
 - Characters were bringing up the real NBA from what the AI model learned in training (the AI never searches the

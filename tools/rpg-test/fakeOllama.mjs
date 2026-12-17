@@ -127,6 +127,28 @@ const server = http.createServer(async (req, res) => {
 		});
 	} else if (gm.includes("BADJSON")) {
 		out = "Sure boss, here's what I think: we should trade.";
+	} else if (last.includes("You said you'd check")) {
+		out = JSON.stringify({
+			mode: "reply",
+			lookups: [],
+			dialogue: `DEFER_RESOLVED ${last.includes("Free agents (unsigned") ? "WITH_FA_DATA" : "NO_FA_DATA"}. Sign the best affordable guard.`,
+			tone: "decisive",
+			proposedActions: [],
+			commitments: [],
+			memoryNotes: [],
+		});
+	} else if (gm.includes("DEFER")) {
+		// Imitates qwen3:8b promising to check instead of answering
+		out = JSON.stringify({
+			mode: "reply",
+			lookups: [],
+			dialogue:
+				"I need to check their stats. Let me look up their recent performance and compare them to our needs.",
+			tone: "thoughtful",
+			proposedActions: [],
+			commitments: [],
+			memoryNotes: [],
+		});
 	} else if (last.includes("LOOKUP RESULTS")) {
 		const results = last.split("\n").slice(1, 3).join(" | ");
 		out = JSON.stringify({

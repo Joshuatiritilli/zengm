@@ -1,6 +1,7 @@
 import { assert, describe, test } from "vitest";
 import type { RpgStructuredReply } from "../../../common/rpgTypes.ts";
 import {
+	isDeferral,
 	findOffWorldMentions,
 	findPromiseSentences,
 	findTeamMismatches,
@@ -242,5 +243,26 @@ describe("players on the wrong team (real-player names, shuffled rosters)", () =
 				text,
 			);
 		}
+	});
+});
+
+describe("isDeferral", () => {
+	test("catches empty promises to check later", () => {
+		assert.isTrue(
+			isDeferral(
+				"I need to check their stats and how they fit our system. Let me look up their recent performance.",
+			),
+		);
+		assert.isTrue(
+			isDeferral("Let's evaluate their stats and see who aligns better."),
+		);
+	});
+	test("leaves real answers alone", () => {
+		assert.isFalse(
+			isDeferral(
+				"Sign Banton. He's a 47 ovr guard asking $1.2M, and we only have three guards.",
+			),
+		);
+		assert.isFalse(isDeferral("Do you want me to compare them?"));
 	});
 });

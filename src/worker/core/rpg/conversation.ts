@@ -43,6 +43,7 @@ import {
 	parseResponse,
 	ProtocolError,
 	RESPONSE_SCHEMA,
+	type LookupRequest,
 } from "./ai/protocol.ts";
 import { ASSISTANT_GM_ID, getCharacter } from "./characters.ts";
 import { evaluateCommitments, overduePromises } from "./commitments.ts";
@@ -54,6 +55,8 @@ import {
 import { getRpgDb, openRpgDb } from "./db.ts";
 import {
 	answerLookups,
+	detectPlayers,
+	detectTopics,
 	gatherFacts,
 	homeTeamFor,
 	type FactsContext,
@@ -64,6 +67,7 @@ import {
 	findUnknownNames,
 	findWrongTeamNames,
 	groundCommitments,
+	isDeferral,
 	isRepetitive,
 } from "./grounding.ts";
 import { formatGameDate, getGameDate } from "./gameStateApi.ts";
@@ -192,6 +196,8 @@ Rules:
 - Nothing changes in the league because you say so. Trades, signings, releases and budgets are done by the GM in the game. Never claim something was done.
 - "commitments" are only for clear promises in this exchange, like "I'll get you more budget". A question, request, suggestion or plan you discuss is not a commitment. Usually the list is empty.
 - "memoryNotes" are lasting facts about the GM's preferences or decisions. Usually empty.
+- When the GM asks for advice, give it: name specific players, use numbers from GAME FACTS, and say what you would do and why. Don't turn the question back on the GM.
+- You can't do anything after this reply, so never say you'll check, look into or get back on something. If you need data, use a lookup now.
 - Answer the GM's latest message directly. Don't repeat or recap what you already said in this conversation, and only mention game facts that matter for this question.
 - Talk naturally and briefly, usually 2 to 5 sentences, unless asked for detail.
 ${FORMAT_INSTRUCTIONS}`;
@@ -447,7 +453,16 @@ const runModelTurn = async ({
 		userTokens: estimateTokens(userText) + estimateTokens(contextLine) + 10,
 	});
 
-	const facts = await gatherFacts(userText, budget.facts, factsContext);
+	const recentText = priorMessages
+		.slice(-3)
+		.map((m) => m.text)
+		.join("\n");
+	const facts = await gatherFacts(
+		userText,
+		budget.facts,
+		factsContext,
+		recentText,
+	);
 	const memories = await retrieveMemories(
 		character.id,
 		userText,
@@ -506,6 +521,7 @@ const runModelTurn = async ({
 	let attempts = 0;
 	let retriesLeft = settings.maxRetries;
 	let repetitionRetried = false;
+	let deferralRetried = false;
 	let groundingRetried = false;
 	let leagueIndex: Awaited<ReturnType<typeof getLeagueIndex>> | undefined;
 	const previousReplies = unsummarized
@@ -568,6 +584,38 @@ const runModelTurn = async ({
 				{
 					role: "user",
 					content: `LOOKUP RESULTS:\n${answer || "Nothing found."}\nNow answer the GM with "mode":"reply". No more lookups.`,
+				},
+			);
+			continue;
+		}
+
+		// "Let me check their stats" ends the turn without checking. Do the lookup for the character and ask again.
+		if (!deferralRetried && isDeferral(parsed.reply.dialogue)) {
+			deferralRetried = true;
+			active.state = { phase: "lookingUp", text: "" };
+			const autoLookups = await lookupsForDeferral(
+				`${userText}\n${recentText}\n${parsed.reply.dialogue}`,
+			);
+			const used = messages.reduce(
+				(sum, m) => sum + estimateTokens(m.content) + 4,
+				0,
+			);
+			const room = Math.max(
+				150,
+				settings.contextWindow - settings.maxResponseTokens - used - 200,
+			);
+			const answer =
+				lookupsUsed.length === 0
+					? await answerLookups(autoLookups, room, factsContext)
+					: "";
+			if (lookupsUsed.length === 0) {
+				lookupsUsed = autoLookups;
+			}
+			messages.push(
+				{ role: "assistant", content: trimToTokens(result.text, 150) },
+				{
+					role: "user",
+					content: `${answer ? `LOOKUP RESULTS:\n${answer}\n` : ""}You said you'd check, but you can't do anything after this reply. Do it now: give the GM your actual assessment and a specific recommendation from GAME FACTS${answer ? " and these results" : ""}, with names and numbers. Answer in the same JSON format with "mode":"reply".`,
 				},
 			);
 			continue;
@@ -646,6 +694,25 @@ const runModelTurn = async ({
 			promptTokens,
 		};
 	}
+};
+
+// Lookups the game runs itself when a character says they'll check something
+const lookupsForDeferral = async (text: string) => {
+	const lookups: { type: LookupRequest["type"]; subject: string }[] = [];
+	for (const pid of (await detectPlayers(text)).slice(0, 2)) {
+		const p = await idb.cache.players.get(pid);
+		if (p) {
+			lookups.push({ type: "player", subject: `${p.firstName} ${p.lastName}` });
+		}
+	}
+	const topics = detectTopics(text);
+	if (topics.has("freeAgents")) {
+		lookups.push({ type: "freeagents", subject: "" });
+	}
+	if (topics.has("roster") || lookups.length === 0) {
+		lookups.push({ type: "roster", subject: "" });
+	}
+	return lookups.slice(0, 3);
 };
 
 // After a reply, fold older messages into the running summary if the history no longer fits comfortably
